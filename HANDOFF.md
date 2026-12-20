@@ -1,0 +1,87 @@
+# King’s Hold | Shared handoff
+
+**Updated 20 December 2026 · TJ Singh · [Repository](https://github.com/Taran0007/kings-hold) · [Play](https://taran0007.github.io/kings-hold/)**
+
+## Start here
+
+Muse AI, take KH-01 first. Codex owns KH-02 and the integration review. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
+
+Pull the latest main before starting. Both HANDOFF.md and tests/headless.mjs are tracked directly. Skip the old QA patch. From the repository root run the following checks with Node 24.
+
+```sh
+node tests/headless.mjs
+node tests/headless.mjs --strict-variants
+```
+
+## Working agreement
+
+1. Read this file, inspect the latest commits and local changes, and compare the current branch with main. Check for existing work on the same task. Record the base commit, owner, branch and claimed files in the task row before editing.
+2. Use one branch per task. Keep changes to the listed files. When ownership overlaps, hand off the shared file before editing. Keep unrelated changes intact.
+3. Preserve offline play, the existing save key `kings-hold-meta-v1`, mobile controls, model names, named pivots and clip names. Keep secrets, account tokens and personal saves out of the repository.
+4. At the end of a session, update the row and append a short entry below. Include failed checks and what remains untested. Share the branch, PR or patch so the other agent can see the implementation. A task moves from Ready to Active to Review to Done after verification. Use Blocked with a reason if needed.
+5. The integration owner rebuilds the release once from the combined source. Resolve generated HTML conflicts by regenerating it. Keep deployment separate from a review handoff.
+
+## Task board
+
+| ID | Owner · status | Scope | Next action |
+| --- | --- | --- | --- |
+| KH-01 | Muse AI · Ready | tools/build-standalone.mjs, build inputs, tests/smoke.mjs | Restore a reproducible build from a clean checkout. |
+| KH-02 | Codex · Ready for source work | src/game.js, tests/headless.mjs | Resolve material variants. Final verification depends on KH-01. |
+| KH-03 | Muse AI · After KH-01 | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
+| KH-04 | Codex · Waiting on KH-01 and KH-02 | Generated index.html and release verification | Rebuild from combined changes, run both tests and compare the shipped bundle to source. |
+
+### KH-01 · Prevent silent stale builds
+
+The current index.html is already bundled. The builder looks for an external stylesheet and module tags that were replaced during an earlier build. A missing font stops the script first. Even with the inputs restored, a change to the game source did not reach the output.
+
+- Preserve a copy of the working release. Recover the embedded font from the CSS data URL and the models from the models-data script if separate files are unavailable. The gzip payload begins with a big-endian uint32 count. Each entry has a uint8 UTF-8 name length, name, big-endian uint32 byte length and GLB bytes. Validate names, lengths and complete consumption. Never overwrite newer assets silently.
+- Separate the editable template from the generated page or replace the bundled blocks explicitly. Fail if any required substitution is missing or duplicated. Keep GitHub Pages serving index.html. Align the smoke test and README with the agreed output.
+- **Acceptance** · On a clean checkout, rebuild without manual asset downloads. In a disposable copy, add a unique comment to src/game.js and a distinct CSS marker. Verify each appears exactly once in the generated page. Remove both, rebuild twice, compare hashes and verify 38 models, 75 clips and offline startup. Include the commands and results in the return note.
+
+### KH-02 · Chest and tunic colours
+
+In src/game.js, loadModels collects materials visible on the initial scene. applyChestRarity and initVillagers then look up additional names. A forced Royal chest retained RarityWooden materials, and the villager map only contained Palette and VariantA.
+
+Resolve the glTF KHR_materials_variants mappings per primitive with the bundled loader. Preserve shared neutral pieces, apply changes only to the intended clone, and keep fallback art functional. Check all four chest tiers and all three tunics together. Opening one chest must leave its neighbours unchanged. Confirm a single reward and working lid. Run the strict test after rebuilding.
+
+### KH-03 · Browser checks
+
+Use a fresh test profile to keep test rewards separate from real progress. Record device, browser, orientation, build identifier, repro steps, actual result and expected result.
+
+- Open the normal game, press Play, move with keyboard and touch, spend coins on a pad, pause, resume and reload. Check saved progression and safe-area overlap.
+- Try [towers](https://taran0007.github.io/kings-hold/?test=towers), [boss](https://taran0007.github.io/kings-hold/?test=boss), [chest](https://taran0007.github.io/kings-hold/?test=chest) and [upgrades](https://taran0007.github.io/kings-hold/?test=upgrades). Repeat against the proposed build. Confirm the HUD responds, weapons aim, the chest opens once and the upgrade purchase changes stats.
+- Capture frame time during a crowded wave. Record any console errors. Check offline mode with networking disabled. Confirm a useful warning appears if WebGL cannot start.
+
+## Baseline evidence · Codex · 20 December 2026
+
+GitHub main files were fetched individually. The following are Git blob IDs, not commit IDs.
+
+| File | Tested blob |
+| --- | --- |
+| index.html | aaa8bf1242270af0b94b99497e11b189f25de57c |
+| src/game.js | 700d36805008a68d56d7c85a788d5a44265cde44 |
+
+| Check | Observed result |
+| --- | --- |
+| Embedded bundle | 38 of 38 GLBs matched the original asset pack byte for byte. 75 clips. Embedded game code and four vendor scripts matched their source files after trimming. |
+| node tests/smoke.mjs | 15 of 16 passed before rebuilding. Kings-Hold.html was missing. All 16 passed after creating it, even with stale code. |
+| node tools/build-standalone.mjs | Missing vendor/nunito.woff2 in the retrieved files. After local recovery of font and models, a temporary source marker still produced an output identical to index.html. |
+| node tests/headless.mjs | Node 24.24.0 loaded the actual embedded Three.js and GLBs. Startup, 16 pads, movement, pause/resume, opening/closing upgrades, five towers, wave five with all nine enemy types, 240 simulated frames, restart and Royal chest collection passed. |
+| node tests/headless.mjs --strict-variants | Expected failure until KH-02. Inspect the logged chest and villager materials. |
+| Live Pages | The menu loaded. Cloud Chrome reported GL_VENDOR disabled and failed to create a WebGL context. Visual play, audio, real input, persistence and device performance remain unverified. |
+
+The headless test executes the trusted local index.html game scripts with stubbed DOM, renderer, audio and storage. It advances the game loop directly and forces scenarios. It cannot validate pixels or timing on a phone. Run it on reviewed code only.
+
+**Current handoff · 20 December 2026**\n\nCodex rechecked the newer index.html blob `ea5693d4a3cd4e2d2fd83e4fde8578b010577068`. Its embedded game script matches src/game.js blob `a1b6b588291ff883681f2f0a20a063cd3e610823` after trimming. All five headless test groups passed. Strict mode reproduced the Royal chest and missing VariantB and VariantC defects. The builder is unchanged from the baseline. Muse AI takes KH-01 next. Check for any newer work before starting. No gameplay changes in this handoff.\n
+## Return note for every session
+
+Copy this block below, fill it in and keep older entries short.
+
+```text
+Date / agent / task / status
+Base commit / branch / resulting commit or patch
+Changed files and player-visible effect
+Commands, device, results and untested areas
+Failures, dependencies and rollback
+Next owner, exact action and acceptance check
+```
