@@ -9505,9 +9505,10 @@ function updateHeroSquad(dt) {
   if (k["s"] || k["arrowdown"]) iz += 1;
   const il = Math.hypot(ix, iz);
   if (il > 1) { ix /= il; iz /= il; }
-  // screen-relative: camera sits due south of the hero looking north,
-  // so screen up = -Z, screen down = +Z, screen right = +X.
-  const wx = ix, wz = iz;
+  // screen-relative: gameplay camera sits south-east of the hero
+  // (updateCamera offset +back,+back) looking north-west, so
+  // screen right = (+X,-Z)/sqrt2 and screen down = (+X,+Z)/sqrt2.
+  const wx = 0.7071 * (ix + iz), wz = 0.7071 * (-ix + iz);
   if (hero.downT > 0) {
     hero.downT -= dt;
     if (hero.downT <= 0) {
