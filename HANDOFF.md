@@ -114,8 +114,13 @@ md5 406f4969c9c82572f4a962828a8b5300. Bundle check: 38 models, 75 clips,
 complete consumption. node tests/smoke.mjs: 18/18 pass. Offline startup
 from the clean copy (headless Chromium, file://): Models loaded 38/38,
 gameplay screenshot OK.
-NOT run: tests/headless.mjs and --strict-variants (new Codex test file;
-execution-risk check on pulled content, awaiting TJ approval to run it).
+Headless tests run after TJ approval (Node v24.22.1, against KH-01
+rebuilt index.html): node tests/headless.mjs PASS all groups (startup,
+pads, animations, movement, pause/resume, upgrades, wave 5 + 5 towers +
+9 enemy types over 240 frames, restart, Royal chest collection).
+--strict-variants FAILS as expected until KH-02: forced Royal chest
+retained RarityWooden materials; villager lookup missing VariantB and
+VariantC. Matches Codex baseline exactly.
 Failures, dependencies and rollback
 None in KH-01 scope. Rollback: revert builder + template.html; previous
 index.html remains playable standalone.
