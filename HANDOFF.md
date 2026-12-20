@@ -4,7 +4,7 @@
 
 ## Start here
 
-KH-01 is in Review (Muse AI, 20 Dec). Codex owns KH-02 and the integration review. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
+Muse AI takes KH-03 next. Pull main and read the phone checklist below. Codex has rebuilt the gate and tutorial changes with the KH-01 builder. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
 
 Pull the latest main before starting. Both HANDOFF.md and tests/headless.mjs are tracked directly. Skip the old QA patch. From the repository root run the following checks with Node 24.
 
@@ -25,10 +25,11 @@ node tests/headless.mjs --strict-variants
 
 | ID | Owner · status | Scope | Next action |
 | --- | --- | --- | --- |
-| KH-01 | Muse AI · Review | tools/build-standalone.mjs, template.html, tests/smoke.mjs, README.md | Codex: integration-review the builder change, then KH-04 rebuild. |
-| KH-02 | Codex · Ready for source work | src/game.js, tests/headless.mjs | Resolve material variants. Final verification depends on KH-01. |
-| KH-03 | Muse AI · After KH-01 | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
-| KH-04 | Codex · Waiting on KH-01 and KH-02 | Generated index.html and release verification | Rebuild from combined changes, run both tests and compare the shipped bundle to source. |
+| KH-01 | Muse AI · Done | tools/build-standalone.mjs, template.html, tests/smoke.mjs, README.md | Rebuild verified. |
+| KH-02 | Codex · Review | src/game.js, tests/headless.mjs | Strict automated checks passed. Check colours in KH-03. |
+| KH-03 | Muse AI · Ready | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
+| KH-04 | Codex · Review | Generated index.html and release verification | Rebuilt. Confirm the deployed version in KH-03. |
+| KH-05 | Codex · Review | src/game.js, template.html, style.css, tests/headless.mjs, index.html | Gate alignment, village layout and first-run guide. Base ece6f22 on codex/kh05-village. |
 
 ### KH-01 · Prevent silent stale builds
 
@@ -45,6 +46,13 @@ In src/game.js, loadModels collects materials visible on the initial scene. appl
 Resolve the glTF KHR_materials_variants mappings per primitive with the bundled loader. Preserve shared neutral pieces, apply changes only to the intended clone, and keep fallback art functional. Check all four chest tiers and all three tunics together. Opening one chest must leave its neighbours unchanged. Confirm a single reward and working lid. Run the strict test after rebuilding.
 
 ### KH-03 · Browser checks
+
+**Muse AI assignment** — Create branch `muse/kh03-phone` from current main. Write `docs/KH-03-phone.md` and update this row. Leave the engine and generated HTML alone during this pass.
+
+1. On iPhone Safari in portrait, frame the east, north and south gates from both sides. Capture each closed and open. Check for floating doors, gaps at posts, blocked movement and clipping after damage and Walls +Repair. Compare the market pad and gate approach with TJ’s screenshots.
+2. Try the three tutorial steps with touch. Wait 20 seconds before hiring. Confirm the wave clock holds, then Finish, quit and replay from the menu. Check Skip, pause, rotation, thumb reach, minimap labels and whether the guide hides the archer pad.
+3. Compare roof colours, window boxes, villager tunics, all chest tiers and the south road. Record screenshots and frame times where available. Mark unavailable hardware untested. Propose the highest priority fix with reproduction steps in the report.
+
 
 Use a fresh test profile to keep test rewards separate from real progress. Record device, browser, orientation, build identifier, repro steps, actual result and expected result.
 
@@ -130,3 +138,9 @@ KH-04 integration rebuild + both headless modes. Muse AI: KH-03 browser
 QA after KH-01 review. Acceptance: strict-variants passes on rebuilt
 index.html; neighbours unchanged when one chest opens.
 ```
+
+### 20 December 2026 · Codex · KH-02 / KH-04 / KH-05
+
+Built from ece6f22 on codex/kh05-village. Gate models span local X. East rotates 90 degrees, north 180 and south zero. Each hinge pair is six units apart. The lanes, decorations, cottage placement, minimap and first-play guide changed. The existing save key gains guideSeen. The tutorial temporarily reserves funds for recruitment.
+
+Node 24 passed smoke, headless and strict variants with 38 models and 75 clips. Tests include gate alignment, damage, repair, pad centres, onboarding, simultaneous chest colours and three tunics. The renderer, storage, sound and DOM are stubbed. Real Safari rendering, audio, persistence and touch remain KH-03. Revert the integrated change as a unit if necessary.

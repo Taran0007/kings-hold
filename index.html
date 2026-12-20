@@ -147,6 +147,13 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   #objective{top:calc(140px + env(safe-area-inset-top));left:8px}
 }
 
+/* Keep the drag area free while coaching. */
+.guiding :is(#objective,#banner,#toast){display:none}
+#guide{position:absolute;bottom:calc(118px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94vw,440px);display:flex;align-items:center;gap:12px;padding:12px 14px;background:#132f34f5;color:#fff7dc;border:2px solid #ffcf60;border-radius:17px;box-shadow:0 4px 0 #52311577;font-size:14px;font-weight:750;line-height:1.32}
+#guideTitle{display:block;color:#ffd969;font-weight:1000;font-size:16px;margin-bottom:3px}
+#guideDone{margin-left:auto;pointer-events:auto;background:#ffda71;color:#422c13;font:inherit;font-weight:950;border:0;border-radius:12px;min-height:44px;padding:0 13px}
+@media(max-height:510px) and (min-width:600px){#guide{width:42vw;bottom:10px;padding:7px 10px;font-size:12px}#guideTitle{font-size:14px}}
+
 </style>
 
 </head>
@@ -168,6 +175,10 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   <div id="baseBar"><span>Keep</span><i><em id="baseFill"></em></i><b id="baseHp"></b></div>
   <div id="heroBar"><span>King Lv <b id="heroLv">1</b></span><i><em id="xpFill"></em></i><b id="squadInfo"></b></div>
   <div id="objective"></div>
+  <div id="guide" hidden>
+    <div aria-live="polite"><strong id="guideTitle"></strong><span id="guideHint"></span></div>
+    <button id="guideDone">Skip</button>
+  </div>
   <div id="waveTimer" hidden></div>
   <button id="callWave" hidden>Call wave early <b></b></button>
   <div id="combo" hidden></div>
@@ -189,7 +200,7 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   <div class="panel startPanel">
     <div class="crownBadge"></div>
     <h1>King's <span>Hold</span></h1>
-    <p class="tag">The playable-ad loop, as a real game.</p>
+    <p class="tag">Raise your guard. Hold the three gates.</p>
     <div class="how">
       <div><b>Run</b><span>Joystick / WASD. Your archers follow and auto-fire.</span></div>
       <div><b>Stack</b><span>Kills drop coins. They pile into a tower on your back.</span></div>
@@ -197,6 +208,7 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
       <div><b>Hold</b><span>Red waves and giants smash your gates. Don't lose the Keep.</span></div>
     </div>
     <button id="playBtn" class="bigBtn">Play</button>
+    <button class="ghostBtn" id="tutorialBtn" disabled>Play tutorial</button>
     <div id="metaInfo"></div>
     <div id="metaShop"></div>
     <p class="fine">No ads. No timers to skip. Progress saves on this device.</p>
@@ -6954,7 +6966,7 @@ const spinners = []; // {obj, speed, baseY, bob}
 async function loadModels() {
   const loader = new GLTFLoader();
   const parse = (name, buf) => new Promise((resolve) => {
-    loader.parse(buf, "", (gltf) => {
+    loader.parse(buf, "", async (gltf) => {
       const materials = new Map();
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
@@ -6963,6 +6975,25 @@ async function loadModels() {
           for (const m of mats) if (m && m.name && !materials.has(m.name)) materials.set(m.name, m);
         }
       });
+      // GLTFLoader normally resolves only the materials on the default scene.
+      if (gltf.parser.json.extensions?.KHR_materials_variants) {
+        try {
+          const all = await gltf.parser.getDependencies("material");
+          for (const material of all) if (material.name && !materials.has(material.name))
+            materials.set(material.name, material);
+          gltf.scene.traverse(o => {
+            const ref = gltf.parser.associations.get(o);
+            if (!o.isMesh || ref?.meshes == null) return;
+            const prim = gltf.parser.json.meshes[ref.meshes].primitives[ref.primitives ?? 0];
+            const mappings = prim.extensions?.KHR_materials_variants?.mappings;
+            if (!mappings) return;
+            const choices = {};
+            for (const mapping of mappings) for (const index of mapping.variants)
+              choices[index] = all[mapping.material].name;
+            o.userData.khVariants = choices;
+          });
+        } catch (e) { console.warn("Using default materials", name, e); }
+      }
       MODELS[name] = { scene: gltf.scene, animations: gltf.animations || [], materials };
       resolve(true);
     }, () => resolve(false));
@@ -7009,6 +7040,14 @@ function findNode(root, name) {
   let found = null;
   root.traverse((o) => { if (!found && clean(o.name) === clean(name)) found = o; });
   return found;
+}
+function selectVariant(root, model, index) {
+  if (!root) return;
+  root.traverse(o => {
+    const key = o.userData.khVariants?.[index];
+    const material = key && MODELS[model]?.materials.get(key);
+    if (material && o.isMesh) o.material = material;
+  });
 }
 function cloneModel(name) {
   const m = MODELS[name];
@@ -7190,6 +7229,7 @@ function buildNatureInstances() {
 }
 function hut(x, z, ry = 0, roof = C.roof) {
   const model = cloneModel("hut");
+  if (model && roof !== C.roof) selectVariant(model, "hut", 1);
   if (model) {
     model.position.set(x, 0, z); model.rotation.y = ry;
     world.add(model);
@@ -7243,19 +7283,100 @@ function bannerPole(x, z, color = C.blue) {
   g.add(sph(C.gold, 0, 4.5, 0, 0.16));
   world.add(g); swayers.push({ obj: flag, phase: rand(0, 6), amp: 0.16, flag: true });
 }
+const cottages = [
+  [-25,-15,.12], [-26.5,14,2.98,0x739944], [-7,-10,-.32,0x739944],
+  [-12.9,16,Math.PI], [-30.5,-8,1.3], [-30.5,8,1.7,0x739944]
+];
+function villageDetails() {
+  // Batch the paving, garden walls, flower beds and royal gate trim into two draws.
+  const blocks=[], blooms=[];
+  // Window boxes and doorstep share the same local coordinates as each cottage.
+  for (const [x,z,yaw,roof] of cottages) {
+    const local=(u,y,v,w,h,d,color)=>[x+u*Math.cos(yaw)+v*Math.sin(yaw),y,
+      z-u*Math.sin(yaw)+v*Math.cos(yaw),w,h,d,color,yaw];
+    blocks.push(local(0,.12,1.84,1.45,.19,.66,0xe7c088));
+    for(const side of [-1,1]){
+      blocks.push(local(side*1.13,.57,1.71,.94,.29,.35,0x9e4829),
+                  local(side*1.13,.72,1.71,1,.08,.42,0xf0a44b));
+      for(let j=-1;j<=1;j++){
+        blooms.push(local(side*1.13+j*.29,.81,1.74,.37,.28,.36,0x489546),
+          local(side*1.13+j*.29,.92,1.82,.22,.22,.22,roof?0xffda48:0xf43a61));
+      }
+    }
+  }
+  for (const [x,z] of [[-28,0],[-18,0],[-12.5,-17],[-8,16.8],[-21,12],[-23,-6.8]]) {
+    const radius=x===-28?4.35:x===-18?3.95:2.9;
+    world.add(cyl(0xb17c4f,x,.024,z,radius,.05,24),cyl(0xf0cf91,x,.028,z,radius-.23,.054,24));
+  }
+  for (const side of [-1,1]) {
+    for(let i=-19;i<=19;i++) if(Math.abs(i)>3)
+      blocks.push([-18+side*2.86,.054,i,.29,.06,.94,0xffdf9d]);
+    for(let i=-23;i<=-3;i++) if(Math.abs(i+18)>3)
+      blocks.push([i,.054,side*2.86,.94,.06,.29,0xffdf9d]);
+  }
+  for(const [x,z] of [[-7,-7.2],[-25,-12.3],[-30,11.2],[-13,13.5],[-27,11],[-30,-11.2]]) {
+    blocks.push([x,.19,z,3.1,.38,.78,0x995433],[x,.42,z,3.2,.11,.85,0xe7aa5c]);
+    for(let j=-3;j<=3;j++) {
+      blooms.push([x+j*.41,.58,z,.59,.56,.64,0x348344],
+        [x+j*.41,.85,z+.12*Math.sin(j),.24,.23,.24,[0xff5273,0xffdc44,0xfff0ba][(j+3)%3]]);
+    }
+  }
+  for (const gate of GATES) for(const side of [-1,1]) {
+    const east=gate.axis==="x", x=gate.x+(east?0:side*3.26), z=gate.z+(east?side*3.26:0);
+    blocks.push([x,.36,z,.91,.72,.91,0x69758c],[x,4.42,z,.91,.17,.91,C.gold],
+      [x,4.69,z,.72,.4,.72,0x2254ba]);
+    blooms.push([x,5.03,z,.41,.41,.41,C.gold]);
+  }
+  for(const [data,geo] of [[blocks,GEO.box],[blooms,GEO.sph]]) {
+    const batch=new T.InstancedMesh(geo,mat(0xffffff),data.length);
+    data.forEach(([x,y,z,w,h,d,c,yaw=0],i)=>{
+      batch.setMatrixAt(i,new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z));
+      batch.setColorAt(i,new T.Color(c));
+    });
+    batch.receiveShadow=true; world.add(batch);
+  }
+}
+function fallbackGate() {
+  const frame = new T.Group();
+  frame.add(box(C.wood, 0, 3.8, 0, 7, .68, .66));
+  for (const side of [-1,1]) {
+    frame.add(box(C.woodDark, 3.25*side, 2, 0, .5, 4, .7));
+    const hinge = new T.Group();
+    hinge.name = side > 0 ? "Door.L" : "Door.R";
+    hinge.position.x = 3*side;
+    hinge.add(box(C.wood, -1.5*side, 1.7, 0, 3, 3.4, .35));
+    for (const y of [.5,2.9]) hinge.add(box(C.woodDark,-1.5*side,y,.19,3,.24,.12));
+    frame.add(hinge);
+  }
+  return frame;
+}
+function updateGateDoors(dt) {
+  for (const g of GATES) {
+    const dx = Math.abs(hero.x-g.x), dz = Math.abs(hero.z-g.z);
+    const nearby = g.axis === "x" ? dx < 4.6 && dz < 3.6 : dz < 4.6 && dx < 3.6;
+    const target = !g.alive ? 1.72 : nearby && !hero.downT ? 1.55 : 0;
+    const angle = lerp(g.doorL.rotation.y, target, 1-Math.exp(-13*dt));
+    g.doorL.rotation.y = angle;
+    g.doorR.rotation.y = -angle;
+  }
+}
 function buildWorld() {
   // ground + zones
   groundPatch(C.grass, 8, 0, 150, 108, 0, 0);
   for (let i = 0; i < 90; i++)
     groundPatch(Math.random() < 0.5 ? C.grassDark : 0x9adb63, rand(WORLD.x0, WORLD.x1), rand(WORLD.z0, WORLD.z1), rand(4, 11), rand(3, 8), rand(0, 3), 0.015);
-  groundPatch(C.yard, -18, 0, 34, 42, 0, 0.03);                    // base yard
-  groundPatch(0xd9b978, -18, 0, 34, 5.5, 0, 0.04);                 // yard cross paths
-  groundPatch(0xd9b978, -18, 0, 5.5, 42, 0, 0.04);
-  for (let i = 0; i < 26; i++)
-    groundPatch(0x93c96a, rand(BASE.x0 + 2, BASE.x1 - 2), rand(BASE.z0 + 2, BASE.z1 - 2), rand(2, 4.5), rand(1.6, 3.4), rand(0, 3), 0.038);
+  // A continuous green verge, sandstone courts and a paved crossroads.
+  groundPatch(0x88c85b, -18, 0, 32, 40, 0, .023);
+  groundPatch(0xc69558,-18,0,32,6.1,0,.038);
+  groundPatch(0xc69558,-18,0,6.1,40,0,.039);
+  groundPatch(0xeec280,-18,0,32,5.5,0,.041);
+  groundPatch(0xeec280,-18,0,5.5,40,0,.042);
+  for (const [x,z,w,d] of [[-26,-11,10,14],[-26,11,10,14],[-10,-12,10,13],[-10,11,10,14]])
+    groundPatch(0xd7ad6c,x,z,w,d,0,.032);
+  villageDetails();
   groundPatch(C.dirt, 32, 0, 72, 9, 0, 0.035);                     // east lane
   groundPatch(C.dirt, -18, -33, 9, 30, 0, 0.035);                  // north lane
-  groundPatch(C.dirt, -4, 32, 34, 8, 0.62, 0.035);                 // south lane
+  groundPatch(C.dirt, -3, 32, Math.hypot(30,24), 7, -Math.atan2(24,30), 0.035);                 // south lane
   groundPatch(0xb9b0a4, 52, -26, 22, 18, 0.2, 0.03);              // ruins
   groundPatch(0xcbb59a, 6, 33, 30, 20, 0, 0.025);                  // quarry
   groundPatch(0x74b84c, -34, -34, 42, 24, 0, 0.025);               // pine forest floor
@@ -7299,7 +7420,7 @@ function buildWorld() {
     for (const [x0, z0, x1, z1] of runs) {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const pieces = Math.max(1, Math.round(len / 10));
-      const angle = Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2;
+      const angle = Math.atan2(z0 - z1, x1 - x0) + Math.PI;
       for (let i = 0; i < pieces; i++) {
         const seg = cloneNode("palisade", "WallStraight");
         if (!seg) break;
@@ -7310,10 +7431,10 @@ function buildWorld() {
         world.add(seg);
       }
     }
-    for (const [cx, cz, ry] of [[BASE.x0, BASE.z0, 0], [BASE.x1, BASE.z0, Math.PI / 2],
-                                 [BASE.x1, BASE.z1, Math.PI], [BASE.x0, BASE.z1, -Math.PI / 2]]) {
-      const corner = cloneNode("palisade", "WallCorner");
-      if (corner) { corner.position.set(cx, 0, cz); corner.rotation.y = ry; world.add(corner); }
+    // Straight sections already reach each corner. Cap their joins with guard posts.
+    for (const x of [BASE.x0, BASE.x1]) for (const z of [BASE.z0, BASE.z1]) {
+      world.add(box(C.woodDark,x,1.45,z,.95,2.9,.95),box(C.stone,x,.32,z,1.16,.64,1.16),
+        box(C.wood,x,2.95,z,1.3,.22,1.3),cone(C.blue,x,3.48,z,1,.98));
     }
   } else {
     const stakes = new T.InstancedMesh(stakeGeo, mat(C.wood), positions.length);
@@ -7327,44 +7448,27 @@ function buildWorld() {
   }
   // wall colliders (segments split at gates)
   colliders.push(
-    { x0: BASE.x1 - 0.45, x1: BASE.x1 + 0.45, z0: BASE.z0, z1: -3.4 },
-    { x0: BASE.x1 - 0.45, x1: BASE.x1 + 0.45, z0: 3.4, z1: BASE.z1 },
-    { x0: BASE.x0, x1: -21.4, z0: BASE.z0 - 0.45, z1: BASE.z0 + 0.45 },
-    { x0: -14.6, x1: BASE.x1, z0: BASE.z0 - 0.45, z1: BASE.z0 + 0.45 },
-    { x0: BASE.x0, x1: -21.4, z0: BASE.z1 - 0.45, z1: BASE.z1 + 0.45 },
-    { x0: -14.6, x1: BASE.x1, z0: BASE.z1 - 0.45, z1: BASE.z1 + 0.45 },
+    { x0: BASE.x1 - 0.45, x1: BASE.x1 + 0.45, z0: BASE.z0, z1: -3 },
+    { x0: BASE.x1 - 0.45, x1: BASE.x1 + 0.45, z0: 3, z1: BASE.z1 },
+    { x0: BASE.x0, x1: -21, z0: BASE.z0 - 0.45, z1: BASE.z0 + 0.45 },
+    { x0: -15, x1: BASE.x1, z0: BASE.z0 - 0.45, z1: BASE.z0 + 0.45 },
+    { x0: BASE.x0, x1: -21, z0: BASE.z1 - 0.45, z1: BASE.z1 + 0.45 },
+    { x0: -15, x1: BASE.x1, z0: BASE.z1 - 0.45, z1: BASE.z1 + 0.45 },
     { x0: BASE.x0 - 0.45, x1: BASE.x0 + 0.45, z0: BASE.z0, z1: BASE.z1 },
   );
-  // gates (doors that can break)
+  // All gate prefabs span local X, with positive Z facing the attacking lane.
   for (const g of GATES) {
-    const gateModel = cloneModel("gate");
-    if (gateModel) {
-      gateModel.position.set(g.x, 0, g.z);
-      if (g.axis === "z") gateModel.rotation.y = Math.PI / 2;
-      world.add(gateModel);
-      g.doorL = findNode(gateModel, "Door.L");
-      g.doorR = findNode(gateModel, "Door.R");
-      g.mesh = gateModel;
-      torch(g.x + (g.axis === "x" ? 1 : -3.8), g.z + (g.axis === "x" ? -3.8 : 1));
-      torch(g.x + (g.axis === "x" ? 1 : 3.8), g.z + (g.axis === "x" ? 3.8 : 1));
-      continue;
+    const frame = cloneModel("gate") || fallbackGate();
+    frame.position.set(g.x, 0, g.z);
+    frame.rotation.y = g.id === "E" ? Math.PI / 2 : g.id === "N" ? Math.PI : 0;
+    world.add(frame);
+    g.mesh = frame;
+    g.doorL = findNode(frame, "Door.L");
+    g.doorR = findNode(frame, "Door.R");
+    for (const side of [-1, 1]) {
+      const pt = frame.localToWorld(new T.Vector3(side * 3.88, 0, 0.94));
+      torch(pt.x, pt.z);
     }
-    const grp = new T.Group(); grp.position.set(g.x, 0, g.z);
-    if (g.axis === "z") grp.rotation.y = Math.PI / 2;
-    grp.add(box(C.woodDark, 0, 2.1, -3.3, 0.7, 4.2, 0.7));
-    grp.add(box(C.woodDark, 0, 2.1, 3.3, 0.7, 4.2, 0.7));
-    grp.add(box(C.wood, 0, 4.35, 0, 0.8, 0.55, 7.4));
-    const doorL = box(0x7c4f2a, 0, 1.7, -1.55, 0.35, 3.4, 3.0);
-    const doorR = box(0x8a5a33, 0, 1.7, 1.55, 0.35, 3.4, 3.0);
-    grp.add(doorL, doorR);
-    grp.add(box(C.blue, 0.45, 3.55, 0, 0.08, 1.1, 1.5));
-    for (let i = -2; i <= 2; i++) grp.add(box(0x6b4226, 0.22, 1.7, i * 1.15, 0.1, 3.3, 0.16));
-    grp.add(box(C.woodDark, 0.24, 2.6, -1.55, 0.14, 0.4, 2.9));
-    grp.add(box(C.woodDark, 0.24, 0.9, 1.55, 0.14, 0.4, 2.9));
-    g.doorL = doorL; g.doorR = doorR; g.mesh = grp;
-    world.add(grp);
-    torch(g.x + (g.axis === "x" ? 1 : -3.8), g.z + (g.axis === "x" ? -3.8 : 1));
-    torch(g.x + (g.axis === "x" ? 1 : 3.8), g.z + (g.axis === "x" ? 3.8 : 1));
   }
 
   // Keep (the thing you defend)
@@ -7391,12 +7495,11 @@ function buildWorld() {
   colliders.push({ x0: KEEP.x - 3.2, x1: KEEP.x + 3.2, z0: KEEP.z - 3.2, z1: KEEP.z + 3.2 });
 
   // base buildings
-  hut(-25, -13, 0.3); hut(-25, 13, -0.3); hut(-12, -15, 0.1, 0x8a6a3c);
-  hut(-12, 15, -0.1, 0x8a6a3c); hut(-30, -8, 0.5); hut(-30, 8, -0.5);
+  for (const args of cottages) hut(...args);
   // forge with animated hammer + market/stable/shrine buildings by their pads
   const forgeModel = cloneModel("forge");
   if (forgeModel) {
-    forgeModel.position.set(-21, 0, 12); forgeModel.rotation.y = -0.5;
+    forgeModel.position.set(-21, 0, 12); forgeModel.rotation.y = 2.36;
     world.add(forgeModel);
     forgeHammer = findNode(forgeModel, "Hammer");
   } else {
@@ -7420,7 +7523,7 @@ function buildWorld() {
     colliders.push({ x0: x - 1.8, x1: x + 1.8, z0: z - 1.5, z1: z + 1.5 });
     return m;
   };
-  placeBuilding("market", -13, -16.6, 0.15);
+  placeBuilding("market", -12.5, -17, 0);
   const stable = placeBuilding("stable", -8, 16.8, Math.PI);
   if (stable) {
     const horse = findNode(stable, "HorseHead");
@@ -7432,6 +7535,12 @@ function buildWorld() {
     if (crystal) spinners.push({ obj: crystal, speed: 1.4, baseY: crystal.position.y, bob: 0.16 });
   }
 
+  const clearRoute = (x,z) =>
+    (x > -37 && x < 1 && Math.abs(z)<23) ||
+    (x > -4 && Math.abs(z)<6) || (z < -18 && Math.abs(x+18)<6) ||
+    (z > 17 && Math.abs(x+18-1.25*(z-20))<7) ||
+    PAD_DEFS.some(p=>Math.hypot(p.x-x,p.z-z)<4.2) ||
+    Math.hypot(x+29.4,z+33.2)<4 || (x>39 && x<65 && z < -15 && z > -37);
   // nature + props across the big map
   const treeSpots = [];
   for (let i = 0; i < 46; i++) treeSpots.push([rand(-52, -8), rand(-44, -26), true]);   // north pines
@@ -7441,13 +7550,15 @@ function buildWorld() {
   for (const [x, z, pine] of treeSpots) {
     if (Math.abs(z) < 7 && x > -4) continue;                 // keep east lane clear
     if (Math.abs(x + 18) < 6 && z < -18) continue;           // north lane
+    if (clearRoute(x,z)) continue;
     tree(x, z, rand(0.85, 1.5), pine);
   }
-  for (let i = 0; i < 34; i++) rock(rand(WORLD.x0 + 6, WORLD.x1 - 4), rand(WORLD.z0 + 4, WORLD.z1 - 4), rand(0.5, 1.6));
-  for (let i = 0; i < 14; i++) rock(rand(-2, 18), rand(26, 42), rand(0.9, 2.1), 0xa8a29a); // quarry
+  for (let i=0;i<55;i++) {
+    const x=i<35?rand(-52,70):rand(-2,18), z=i<35?rand(-43,43):rand(26,42);
+    if (!clearRoute(x,z)) rock(x,z,rand(.55,1.65));
+  }
   buildNatureInstances();
-  // ruins pillars
-  for (let i = 0; i < 8; i++) {
+  if (!MODELS.ruins) for (let i = 0; i < 8; i++) {
     const x = 44 + (i % 4) * 6, z = -32 + Math.floor(i / 4) * 11, h = rand(2, 5.5);
     world.add(cyl(0xcac2b2, x, h / 2, z, 0.85, h, 10));
     world.add(box(0xb9b0a4, x, h + 0.3, z, 2.1, 0.6, 2.1));
@@ -7462,9 +7573,9 @@ function buildWorld() {
     }
   }
   if (MODELS["props-village"]) {
-    const propSpots = [["Well", -18, -13, 0], ["WoodenCart", -9, -12, 0.7], ["Barrel", -24, -10, 0],
-                       ["Barrel", -23.2, -10.6, 0], ["Crate", -11, 11, 0.4], ["Crate", -11.9, 11.4, 0.9],
-                       ["HayBale", -6, 16, 0.3], ["HayBale", 10, 18, 1.2], ["FenceSegment", -6, -16, 0],
+    const propSpots = [["Well", -26, 7, 0], ["WoodenCart", -9, -14, 0.7], ["Barrel", -24, -10, 0],
+                       ["Barrel", -23.2, -10.6, 0], ["Crate", -10, -17, 0.1], ["Crate", -10, -16, 0.2],
+                       ["HayBale", -4.7, 16, 0.3], ["HayBale", 10, 18, 1.2], ["FenceSegment", -6, -16, 0],
                        ["FenceSegment", -3.6, -16, 0], ["WoodenCart", 20, 12, -0.5], ["Barrel", 6, -18, 0]];
     for (const [node, x, z, ry] of propSpots) {
       const piece = cloneNode("props-village", node);
@@ -7474,14 +7585,15 @@ function buildWorld() {
   // hay, carts, fences, flowers, grass tufts (instanced)
   for (let i = 0; i < 10; i++) {
     const x = rand(-30, 40), z = rand(-38, 38);
-    if (Math.abs(z) < 6 && x > -4) continue;
+    if (clearRoute(x,z)) continue;
     const hay = cyl(0xe8c95a, x, 0.7, z, 0.85, 1.3); hay.rotation.z = Math.PI / 2; world.add(hay);
   }
-  bannerPole(-6, -6); bannerPole(-6, 6); bannerPole(-24, -4, C.red); bannerPole(14, -7); bannerPole(14, 7, C.red);
+  bannerPole(-6, -6); bannerPole(-4, 8); bannerPole(-27, -4, C.red); bannerPole(14, -7); bannerPole(14, 7, C.red);
   const dummy = new T.Object3D();
   const tuft = new T.InstancedMesh(GEO.cone, mat(0x5da83e), 420);
   for (let i = 0; i < 420; i++) {
     dummy.position.set(rand(WORLD.x0, WORLD.x1), 0.22, rand(WORLD.z0, WORLD.z1));
+    if (clearRoute(dummy.position.x,dummy.position.z)) dummy.position.y=-2;
     dummy.scale.set(rand(0.35, 0.7), rand(0.35, 0.75), rand(0.35, 0.7));
     dummy.rotation.set(0, rand(0, 3), 0); dummy.updateMatrix(); tuft.setMatrixAt(i, dummy.matrix);
   }
@@ -7490,6 +7602,7 @@ function buildWorld() {
   const fcols = [0xff6b9a, 0xffd83d, 0xffffff, 0xb98aff].map((c) => new T.Color(c));
   for (let i = 0; i < 160; i++) {
     dummy.position.set(rand(WORLD.x0, WORLD.x1), 0.28, rand(WORLD.z0, WORLD.z1));
+    if (clearRoute(dummy.position.x,dummy.position.z)) dummy.position.y=-2;
     dummy.scale.set(0.22, 0.22, 0.22); dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix(); flowers.setMatrixAt(i, dummy.matrix);
     flowers.setColorAt(i, fcols[i % 4]);
@@ -8210,7 +8323,7 @@ function createPads() {
     disc.rotation.x = -Math.PI / 2; disc.castShadow = false; group.add(disc);
     const ring = mesh(new T.PlaneGeometry(3.85, 3.85), new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }), 0, 0.045, 0);
     ring.rotation.x = -Math.PI / 2; ring.castShadow = false; group.add(ring);
-    const fill = mesh(new T.PlaneGeometry(3.35, 3.35), new T.MeshBasicMaterial({ color: 0xb6ff5e, transparent: true, opacity: 0.8 }), 0, 0.09, 0);
+    const fill = mesh(new T.PlaneGeometry(3.35, 3.35), new T.MeshBasicMaterial({ color: 0xb6ff5e, transparent: true, opacity: 0.8 }), 0, 0.13, 0);
     fill.rotation.x = -Math.PI / 2; fill.castShadow = false; fill.scale.setScalar(0.001); group.add(fill);
     const label = makeLabelSprite(); label.position.y = 2.75; group.add(label);
     const arrow = cone(C.gold, 0, 4.4, 0, 0.5, 1.0);
@@ -8619,11 +8732,9 @@ function damageGate(g, dmg, fromX, fromZ) {
   g.hp -= dmg;
   burst(g.x, 1.8, g.z, 0xc9a86a, 7, 3, 3.4, 1);
   sfx.gate(); addShake(0.14);
-  if (g.mesh) { g.mesh.position.x = g.x + rand(-0.09, 0.09); g.mesh.position.z = g.z + rand(-0.09, 0.09); }
   if (g.hp <= 0) {
     g.hp = 0; g.alive = false;
-    if (MODELS["gate"]) { g.doorL.rotation.y = 1.9; g.doorR.rotation.y = -1.9; g.doorL.rotation.z = 0.18; g.doorR.rotation.z = -0.18; }
-    else { g.doorL.rotation.z = 1.25; g.doorR.rotation.z = -1.25; g.doorL.position.y = 0.5; g.doorR.position.y = 0.5; }
+    g.doorL.rotation.y = 1.72; g.doorR.rotation.y = -1.72;
     banner(`${g.id === "E" ? "EAST" : g.id === "N" ? "NORTH" : "SOUTH"} GATE DOWN!`);
     burst(g.x, 2, g.z, 0x8a5a33, 55, 6.5, 6, 1.5);
     addShake(0.65); buzz(150); noiseBurst(0.6, 0.28, 320);
@@ -8968,19 +9079,7 @@ function spawnChest(x, z, forcedRarity = null) {
   return chest;
 }
 function applyChestRarity(chest, rarityId) {
-  const cap = rarityId[0].toUpperCase() + rarityId.slice(1);
-  const mats = MODELS["chest"]?.materials;
-  if (!mats) return;
-  chest.mesh.traverse((o) => {
-    if (!o.isMesh) return;
-    const swap = (m) => {
-      if (m && m.name && m.name.startsWith("RarityWooden")) {
-        return mats.get(m.name.replace("RarityWooden", "Rarity" + cap)) || m;
-      }
-      return m;
-    };
-    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
-  });
+  selectVariant(chest.mesh, "chest", ["wooden","silver","golden","royal"].indexOf(rarityId));
   if (chest.beam) chest.beam.material.color.set(
     { wooden: 0xffd83d, silver: 0xc9e4ff, golden: 0xffc61a, royal: 0xff5ca8 }[rarityId]);
 }
@@ -9258,7 +9357,7 @@ function updateHUD() {
     comboEl.style.scale = 1 + Math.min(0.5, G.combo * 0.008);
   } else comboEl.hidden = true;
   const wt = $("waveTimer"), cw = $("callWave");
-  if (G.phase === "prep" && G.mode === "playing") {
+  if (!guideStep && G.phase === "prep" && G.mode === "playing") {
     wt.hidden = false;
     wt.innerHTML = `Wave ${G.wave + 1} in <b>${Math.ceil(G.phaseT)}s</b> — build & collect!`;
     cw.hidden = false;
@@ -9392,7 +9491,37 @@ function clearEntities() {
   enemies = []; squad = []; chests = []; pickups = []; projectiles = [];
   bossRef = null; $("bossBar").hidden = true;
 }
-function startRun() {
+let guideStep = 0;
+const lessons = [
+  null,
+  ["Move your king", "Drag on the ground or use WASD. Find the gold ring on your map."],
+  ["Recruit an archer", "Stand on +1 Archer under the bouncing arrow until you spend 25 coins."],
+  ["Defend the Keep", "Archers fire automatically. Collect dropped coins and use Walls +Repair to rebuild gates."]
+];
+function showLesson(step) {
+  guideStep = step;
+  $("hud").classList.toggle("guiding", !!step);
+  $("guide").hidden = !step;
+  $("upgradeBtn").disabled = !!step;
+  if (!step) return;
+  $("guideTitle").textContent = step + " / 3  ·  " + lessons[step][0];
+  $("guideHint").textContent = lessons[step][1];
+  $("guideDone").textContent = step === 3 ? "Finish" : "Skip";
+}
+function updateLesson() {
+  if (guideStep === 1 && Math.hypot(hero.x+16,hero.z) > 1) showLesson(2);
+  if (guideStep === 2 && pads.find(p=>p.id==="recruit").level) showLesson(3);
+}
+$("guideDone").onclick = () => {
+  if (!guideStep || G.mode !== "playing") return;
+  meta.guideSeen = true;
+  saveMeta();
+  showLesson(0);
+  updateHUD();
+};
+function startRun(tutorial = false) {
+  showLesson(tutorial ? 1 : 0);
+  hero.vx = hero.vz = 0;
   audio();
   clearEntities();
   ownedUpgrades.clear();
@@ -9414,7 +9543,7 @@ function startRun() {
     g.hp = g.maxHp; g.alive = true;
     g.doorL.visible = g.doorR.visible = true;
     g.doorL.rotation.set(0, 0, 0); g.doorR.rotation.set(0, 0, 0);
-    if (!MODELS["gate"]) { g.doorL.position.y = g.doorR.position.y = 1.7; }
+
     g.mesh.position.set(g.x, 0, g.z);
   }
   KEEP.maxHp = 900 * (1 + metaLv("walls") * 0.2); KEEP.hp = KEEP.maxHp;
@@ -9433,8 +9562,7 @@ function startRun() {
   $("endScreen").hidden = true;
   $("hud").hidden = false;
   $("abilities").hidden = false;
-  banner("DEFEND THE KEEP!");
-  toast("🏹 Stand on the green pad to recruit your first archer!");
+  if (!tutorial) banner("DEFEND THE KEEP!");
   updateObjective();
   updateHUD();
 }
@@ -9464,6 +9592,7 @@ function endRun(won) {
   }, 1400);
 }
 function toMenu() {
+  showLesson(0);
   G.mode = "menu";
   clearEntities();
   createPads();
@@ -9485,9 +9614,7 @@ function initVillagers() {
   for (const [x, z] of spots) {
     let m = makeCharacter("villager", 1.8);
     if (m) {
-      const variant = MODELS["villager"].materials.get("Variant" + "ABC"[villagers.length % 3]);
-      const tunic = findNode(m, "Tunic");
-      if (tunic && variant) tunic.traverse((o) => { if (o.isMesh) o.material = variant; });
+      selectVariant(m, "villager", villagers.length % 3);
     } else {
       m = makePerson({ tunic: [0xe8a33a, 0x7ab648, 0xc95a8a, 0x54b8e8, 0xe8d44a][villagers.length % 5], scale: 0.95 });
     }
@@ -9683,8 +9810,9 @@ function updatePads(dt) {
     const maxed = pad.level >= pad.def.max;
     const cost = padCost(pad);
     const remaining = cost - pad.paid;
-    pad.arrow.visible = !locked && !maxed && G.coins >= remaining && G.mode === "playing";
-    if (pad.padTopMat) pad.padTopMat.color.set(locked ? 0x9aa0a8 : maxed ? 0xa8e6a1 : G.coins >= remaining ? 0xffe27a : 0xffffff);
+    const permitted = !guideStep || (pad.id === "recruit" && !pad.level);
+    pad.arrow.visible = permitted && !locked && !maxed && G.coins >= remaining && G.mode === "playing";
+    if (pad.padTopMat) pad.padTopMat.color.set(locked ? 0x9aa0a8 : maxed ? 0xa8e6a1 : G.coins >= remaining ? 0x68da45 : 0xe7c48c);
     if (pad.arrow.visible) pad.arrow.position.y = 4.35 + Math.sin(G.time * 4.2) * 0.32;
     pad.fill.scale.setScalar(Math.max(0.001, Math.sqrt(clamp(pad.paid / cost, 0, 1))));
     pad.label.position.y = 2.75 + Math.sin(G.time * 2 + pad.x) * 0.09;
@@ -9707,7 +9835,7 @@ function updatePads(dt) {
     }
     // spending pour
     const near = Math.hypot(hero.x - pad.x, hero.z - pad.z) < 2.45 && hero.downT <= 0;
-    if (near && !locked && !maxed && G.coins > 0 && G.mode === "playing") {
+    if (near && permitted && !locked && !maxed && G.coins > 0 && G.mode === "playing") {
       if (pad.def.kind === "recruit" && squad.filter((a) => !a.temp).length >= S.squadCap) {
         if (padToastT <= 0) { toast(`Squad full (${S.squadCap})! Bigger Squad upgrade raises the cap.`); padToastT = 4; }
         continue;
@@ -9855,15 +9983,11 @@ function updateTimers(dt) {
     KEEP.hp = Math.min(KEEP.maxHp, KEEP.hp + S.autoRepair * dt);
     for (const g of GATES) if (g.alive) g.hp = Math.min(g.maxHp, g.hp + S.autoRepair * dt);
   }
-  for (const g of GATES) {
-    if (g.mesh && g.alive) {
-      g.mesh.position.x = lerp(g.mesh.position.x, g.x, dt * 9);
-      g.mesh.position.z = lerp(g.mesh.position.z, g.z, dt * 9);
-    }
-  }
+  updateGateDoors(dt);
   if (G.bestCombo >= 50) checkAchievement("combo50");
 }
 function updateWaveFlow(dt) {
+  if (guideStep) return;
   if (G.phase === "prep") {
     G.phaseT -= dt;
     if (G.phaseT <= 0) startWave(false);
@@ -9977,7 +10101,13 @@ function drawMinimap(dt) {
   const mx = (x) => ((x - WORLD.x0) / (WORLD.x1 - WORLD.x0)) * W;
   const mz = (z) => ((z - WORLD.z0) / (WORLD.z1 - WORLD.z0)) * H;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "rgba(90,160,60,0.85)"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#50934b"; ctx.fillRect(0,0,W,H);
+  for (const [x,z,w,d,c] of [[-55,-46,42,22,"#2c7348"],[41,-35,22,18,"#948c80"],[-6,24,26,20,"#b89c68"],[-34,-20,32,40,"#bc935a"]]) {
+    ctx.fillStyle=c;ctx.fillRect(mx(x),mz(z),mx(x+w)-mx(x),mz(z+d)-mz(z));
+  }
+  ctx.fillStyle="#fff4cd";ctx.font="bold 10px Nunito,sans-serif";
+  ctx.fillText("Mine",mx(-49),mz(-36));ctx.fillText("Ruins",mx(40),mz(-38));
+  ctx.fillText("Quarry",mx(13),mz(42));
   ctx.strokeStyle = "#d9a86c"; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.moveTo(mx(68), mz(0)); ctx.lineTo(mx(-2), mz(0)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(mx(-18), mz(-44)); ctx.lineTo(mx(-18), mz(-20)); ctx.stroke();
@@ -10005,6 +10135,9 @@ function drawMinimap(dt) {
     ctx.fillStyle = "#fff27a";
     ctx.fillRect(mx(c.x) - 3, mz(c.z) - 3, 6, 6);
   }
+  const focus=guideStep && guideStep < 3 ? "recruit" : ({0:"recruit",1:"towerNE",3:"forge",6:"mine"})[G.questIdx];
+  const goal=pads.find(p=>p.id===focus);
+  if(goal){ctx.strokeStyle="#fff79c";ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(mx(goal.x),mz(goal.z),5.5+Math.sin(G.time*4),0,7);ctx.stroke()}
   ctx.fillStyle = "#2e6fd8"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(mx(hero.x), mz(hero.z), 4.2, 0, 7); ctx.fill(); ctx.stroke();
 }
@@ -10067,6 +10200,7 @@ function loop(now) {
     updateEnemies(gdt);
     updateTowers(gdt);
     updatePads(gdt);
+    updateLesson();
     updatePickups(gdt);
     updateProjectiles(gdt);
     updateChests(gdt);
@@ -10132,6 +10266,7 @@ addEventListener("keydown", (ev) => {
 });
 addEventListener("keyup", (ev) => { input.keys[ev.key.toLowerCase()] = false; });
 function openUpgrades() {
+  if (guideStep) return;
   if (G.mode !== "playing") return;
   G.mode = "upgrades";
   $("upgradeScreen").hidden = false;
@@ -10150,7 +10285,8 @@ function resumeGame() {
   $("pauseScreen").hidden = true;
   if (G.mode === "paused") G.mode = "playing";
 }
-$("playBtn").onclick = () => { tone(784, 0.16, "triangle", 0.15); startRun(); };
+$("playBtn").onclick = () => { tone(784, 0.16, "triangle", 0.15); startRun(!meta.guideSeen); };
+$("tutorialBtn").onclick = () => startRun(true);
 $("againBtn").onclick = () => startRun();
 $("menuBtn").onclick = () => toMenu();
 $("pauseBtn").onclick = () => pauseGame();
@@ -10161,7 +10297,7 @@ $("upgradeBtn").onclick = () => openUpgrades();
 $("upgradeClose").onclick = () => closeUpgrades();
 $("rainBtn").onclick = () => castRain();
 $("rallyBtn").onclick = () => castRally();
-$("callWave").onclick = () => { if (G.phase === "prep" && G.mode === "playing") startWave(true); };
+$("callWave").onclick = () => { if (!guideStep && G.phase === "prep" && G.mode === "playing") startWave(true); };
 $("chestBtn").onclick = () => collectChest();
 $("soundBtn").onclick = () => {
   meta.sound = !meta.sound; saveMeta();
@@ -10201,6 +10337,7 @@ loadModels().then(() => {
   initGame();
   $("playBtn").textContent = "Play";
   $("playBtn").disabled = false;
+  $("tutorialBtn").disabled = false;
 });
 function runTestMode(testMode) {
   const snapCam = () => {

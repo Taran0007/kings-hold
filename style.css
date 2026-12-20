@@ -136,3 +136,10 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   #heroBar{top:calc(106px + env(safe-area-inset-top));left:8px;font-size:12px}
   #objective{top:calc(140px + env(safe-area-inset-top));left:8px}
 }
+
+/* Keep the drag area free while coaching. */
+.guiding :is(#objective,#banner,#toast){display:none}
+#guide{position:absolute;bottom:calc(118px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94vw,440px);display:flex;align-items:center;gap:12px;padding:12px 14px;background:#132f34f5;color:#fff7dc;border:2px solid #ffcf60;border-radius:17px;box-shadow:0 4px 0 #52311577;font-size:14px;font-weight:750;line-height:1.32}
+#guideTitle{display:block;color:#ffd969;font-weight:1000;font-size:16px;margin-bottom:3px}
+#guideDone{margin-left:auto;pointer-events:auto;background:#ffda71;color:#422c13;font:inherit;font-weight:950;border:0;border-radius:12px;min-height:44px;padding:0 13px}
+@media(max-height:510px) and (min-width:600px){#guide{width:42vw;bottom:10px;padding:7px 10px;font-size:12px}#guideTitle{font-size:14px}}
