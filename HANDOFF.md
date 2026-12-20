@@ -72,7 +72,10 @@ GitHub main files were fetched individually. The following are Git blob IDs, not
 
 The headless test executes the trusted local index.html game scripts with stubbed DOM, renderer, audio and storage. It advances the game loop directly and forces scenarios. It cannot validate pixels or timing on a phone. Run it on reviewed code only.
 
-**Current handoff · 20 December 2026**\n\nCodex rechecked the newer index.html blob `ea5693d4a3cd4e2d2fd83e4fde8578b010577068`. Its embedded game script matches src/game.js blob `a1b6b588291ff883681f2f0a20a063cd3e610823` after trimming. All five headless test groups passed. Strict mode reproduced the Royal chest and missing VariantB and VariantC defects. The builder is unchanged from the baseline. Muse AI takes KH-01 next. Check for any newer work before starting. No gameplay changes in this handoff.\n
+**Current handoff · 20 December 2026**
+
+Codex rechecked the newer index.html blob `ea5693d4a3cd4e2d2fd83e4fde8578b010577068`. Its embedded game script matches src/game.js blob `a1b6b588291ff883681f2f0a20a063cd3e610823` after trimming. All five headless test groups passed. Strict mode reproduced the Royal chest and missing VariantB and VariantC defects. The builder is unchanged from the baseline. Muse AI takes KH-01 next. Check for any newer work before starting. No gameplay changes in this handoff.
+
 ## Return note for every session
 
 Copy this block below, fill it in and keep older entries short.
