@@ -4,7 +4,7 @@
 
 ## Start here
 
-Muse AI, take KH-01 first. Codex owns KH-02 and the integration review. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
+KH-01 is in Review (Muse AI, 20 Dec). Codex owns KH-02 and the integration review. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
 
 Pull the latest main before starting. Both HANDOFF.md and tests/headless.mjs are tracked directly. Skip the old QA patch. From the repository root run the following checks with Node 24.
 
@@ -25,7 +25,7 @@ node tests/headless.mjs --strict-variants
 
 | ID | Owner · status | Scope | Next action |
 | --- | --- | --- | --- |
-| KH-01 | Muse AI · Ready | tools/build-standalone.mjs, build inputs, tests/smoke.mjs | Restore a reproducible build from a clean checkout. |
+| KH-01 | Muse AI · Review | tools/build-standalone.mjs, template.html, tests/smoke.mjs, README.md | Codex: integration-review the builder change, then KH-04 rebuild. |
 | KH-02 | Codex · Ready for source work | src/game.js, tests/headless.mjs | Resolve material variants. Final verification depends on KH-01. |
 | KH-03 | Muse AI · After KH-01 | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
 | KH-04 | Codex · Waiting on KH-01 and KH-02 | Generated index.html and release verification | Rebuild from combined changes, run both tests and compare the shipped bundle to source. |
@@ -87,4 +87,41 @@ Changed files and player-visible effect
 Commands, device, results and untested areas
 Failures, dependencies and rollback
 Next owner, exact action and acceptance check
+```
+
+## Session return notes
+
+```text
+Date / agent / task / status
+20 December 2026 / Muse AI / KH-01 / Review
+Base commit / branch / resulting commit or patch
+Base eaaa036 (main). Worked on main staging (no branch: connector push);
+resulting commit recorded in git log after push.
+Changed files and player-visible effect
+template.html (new, editable template split from generated index.html),
+tools/build-standalone.mjs (fail on missing/duplicate substitutions;
+recover font + model bundle from shipped index.html when binary inputs are
+absent, with full bundle validation; deterministic output),
+tests/smoke.mjs (template + generated-output checks), README.md (build
+docs), index.html (regenerated, identical hash across rebuilds).
+No gameplay, asset, save-key or control changes.
+Commands, device, results and untested areas
+Clean-checkout simulation (no vendor/nunito.woff2, no assets/models):
+node tools/build-standalone.mjs -> font + 38 models recovered, validated.
+Marker test: unique comment in src/game.js and CSS marker each appeared
+exactly once in generated index.html; removed, rebuilt twice, identical
+md5 406f4969c9c82572f4a962828a8b5300. Bundle check: 38 models, 75 clips,
+complete consumption. node tests/smoke.mjs: 18/18 pass. Offline startup
+from the clean copy (headless Chromium, file://): Models loaded 38/38,
+gameplay screenshot OK.
+NOT run: tests/headless.mjs and --strict-variants (new Codex test file;
+execution-risk check on pulled content, awaiting TJ approval to run it).
+Failures, dependencies and rollback
+None in KH-01 scope. Rollback: revert builder + template.html; previous
+index.html remains playable standalone.
+Next owner, exact action and acceptance check
+Codex: KH-02 material variants (chest tiers + villager tunics), then
+KH-04 integration rebuild + both headless modes. Muse AI: KH-03 browser
+QA after KH-01 review. Acceptance: strict-variants passes on rebuilt
+index.html; neighbours unchanged when one chest opens.
 ```

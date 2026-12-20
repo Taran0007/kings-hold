@@ -16,6 +16,10 @@ check("boss every 5 waves", game.includes("w % 5 === 0"));
 check("coin pitch ladder", game.includes("coinStreak"));
 check("meta save key", game.includes("kings-hold-meta-v1"));
 check("no CDN in html", !html.includes("https://cdn") && !html.includes("unpkg"));
-check("standalone built", existsSync(new URL("../Kings-Hold.html", import.meta.url)));
+check("template exists", existsSync(new URL("../template.html", import.meta.url)));
+check("generated index.html has embedded game+models",
+  html.includes('id="main-src"') && html.includes('id="models-data"'));
+check("generated index.html matches src/game.js head",
+  html.includes(game.slice(0, 200)));
 check("research plan exists", existsSync(new URL("../RESEARCH-AND-BUILD-PLAN.md", import.meta.url)));
 process.exit(fail ? 1 : 0);

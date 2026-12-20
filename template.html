@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
+<title>King's Hold — Archer Defense Tycoon</title>
+<meta name="description" content="Run the king, stack coins on your back, recruit archers, build towers and hold the palisade against red waves and giants."/>
+<meta name="theme-color" content="#79c94f"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%23f7b731'/%3E%3Cpath d='M25 62 L32 34 L46 50 L50 28 L56 50 L70 34 L76 62 Z' fill='%23fff3c4' stroke='%23b96a00' stroke-width='5'/%3E%3C/svg%3E"/>
+<link rel="stylesheet" href="style.css"/>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","buffer-geometry-utils":"./vendor/BufferGeometryUtils.js","gltf-loader":"./vendor/GLTFLoader.js","skeleton-utils":"./vendor/SkeletonUtils.js"}}</script>
+</head>
+<body>
+<canvas id="game" aria-label="King's Hold game"></canvas>
+
+<header id="hud" hidden>
+  <div id="logo">King's <span>Hold</span></div>
+  <div id="topbar">
+    <div class="pill" id="coinPill"><i class="coinIcon"></i><b id="coins">0</b></div>
+    <div class="pill" id="gemPill"><i class="gemIcon"></i><b id="gems">0</b></div>
+    <div class="pill" id="wavePill">Wave <b id="wave">1</b></div>
+    <div class="pill" id="enemyPill">Enemies <b id="enemiesLeft">0</b></div>
+    <button class="pill btn" id="upgradeBtn">Upgrades <b id="upgradeDot" hidden>!</b></button>
+    <button class="pill btn" id="soundBtn" aria-label="Toggle sound">Sound</button>
+    <button class="pill btn" id="speedBtn" aria-label="Fast forward" hidden>x2</button>
+    <button class="pill btn" id="pauseBtn" aria-label="Pause">II</button>
+  </div>
+  <div id="baseBar"><span>Keep</span><i><em id="baseFill"></em></i><b id="baseHp"></b></div>
+  <div id="heroBar"><span>King Lv <b id="heroLv">1</b></span><i><em id="xpFill"></em></i><b id="squadInfo"></b></div>
+  <div id="objective"></div>
+  <div id="waveTimer" hidden></div>
+  <button id="callWave" hidden>Call wave early <b></b></button>
+  <div id="combo" hidden></div>
+  <div id="bossBar" hidden><span id="bossName">GIANT</span><i><em id="bossFill"></em></i></div>
+  <div id="toast" hidden></div>
+  <div id="banner" hidden></div>
+  <canvas id="minimap" width="150" height="110"></canvas>
+</header>
+
+<div id="abilities" hidden>
+  <button id="rainBtn" class="ability"><span>Arrow<br/>Rain</span><b></b></button>
+  <button id="rallyBtn" class="ability"><span>Rally!</span><b></b></button>
+</div>
+<div id="stick" hidden><div id="stickKnob"></div></div>
+<div id="dmgLayer"></div>
+<div id="vignette"></div>
+
+<section id="startScreen" class="screen">
+  <div class="panel startPanel">
+    <div class="crownBadge"></div>
+    <h1>King's <span>Hold</span></h1>
+    <p class="tag">The playable-ad loop, as a real game.</p>
+    <div class="how">
+      <div><b>Run</b><span>Joystick / WASD. Your archers follow and auto-fire.</span></div>
+      <div><b>Stack</b><span>Kills drop coins. They pile into a tower on your back.</span></div>
+      <div><b>Spend</b><span>Stand on a green pad and watch coins pour in to build.</span></div>
+      <div><b>Hold</b><span>Red waves and giants smash your gates. Don't lose the Keep.</span></div>
+    </div>
+    <button id="playBtn" class="bigBtn">Play</button>
+    <div id="metaInfo"></div>
+    <div id="metaShop"></div>
+    <p class="fine">No ads. No timers to skip. Progress saves on this device.</p>
+  </div>
+</section>
+
+<section id="choiceScreen" class="screen" hidden>
+  <div class="panel">
+    <h2 id="choiceTitle">Wave cleared!</h2>
+    <p class="tag" id="choiceSub">Pick one blessing for the next wave.</p>
+    <div id="choiceCards"></div>
+  </div>
+</section>
+
+<section id="endScreen" class="screen" hidden>
+  <div class="panel">
+    <h2 id="endTitle">The Keep has fallen</h2>
+    <p class="tag" id="endSub"></p>
+    <div id="endStats"></div>
+    <button id="againBtn" class="bigBtn">Play again</button>
+    <button id="menuBtn" class="ghostBtn">Main menu</button>
+  </div>
+</section>
+
+<section id="pauseScreen" class="screen" hidden>
+  <div class="panel small">
+    <h2>Paused</h2>
+    <button id="resumeBtn" class="bigBtn">Resume</button>
+    <button id="restartBtn" class="ghostBtn">Restart run</button>
+    <button id="quitBtn" class="ghostBtn">Main menu</button>
+  </div>
+</section>
+
+<section id="chestScreen" class="screen" hidden>
+  <div class="panel small">
+    <div id="chestArt"><div id="chestLid"></div><div id="chestBody"></div><div id="chestGlow"></div></div>
+    <h2 id="chestTitle">Wooden Chest</h2>
+    <p class="tag" id="chestOdds"></p>
+    <div id="chestLoot"></div>
+    <button id="chestBtn" class="bigBtn">Open</button>
+  </div>
+</section>
+<section id="upgradeScreen" class="screen" hidden>
+  <div class="panel wide">
+    <h2>Upgrades</h2>
+    <p class="tag" id="upgradeCoins"></p>
+    <div id="upgradeTabs"></div>
+    <div id="upgradeGrid"></div>
+    <button id="upgradeClose" class="bigBtn">Back to battle</button>
+  </div>
+</section>
+<div id="debug" hidden></div>
+<script type="module" src="src/game.js"></script>
+</body>
+</html>

@@ -44,3 +44,21 @@ source + `assets/models/*.glb`), `tests/smoke.mjs`,
 `MODEL-PROMPTS.md` (prompts used to generate the 3D models).
 
 Original name, art and code. Not affiliated with Kingshot.
+
+## Build
+
+`index.html` is generated — do not edit it by hand. Edit `template.html`,
+`src/game.js` or `style.css`, then rebuild:
+
+```sh
+node tools/build-standalone.mjs   # writes index.html + Kings-Hold.html
+node tests/smoke.mjs
+node tests/headless.mjs           # Codex QA harness
+```
+
+The build works from a clean checkout: if `vendor/nunito.woff2` or
+`assets/models/*.glb` are absent (binaries are not in git), they are
+recovered and validated from the shipped `index.html` bundle. The builder
+fails loudly if any template substitution is missing or duplicated, so a
+stale bundle cannot be produced silently. Output is deterministic:
+rebuilding unchanged source yields an identical file hash.
