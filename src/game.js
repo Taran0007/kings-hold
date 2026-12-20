@@ -2703,8 +2703,9 @@ function updateHeroSquad(dt) {
   if (k["s"] || k["arrowdown"]) iz += 1;
   const il = Math.hypot(ix, iz);
   if (il > 1) { ix /= il; iz /= il; }
-  // screen-relative: camera looks from (+x,+z), so up = (-1,-1)/√2, right = (1,-1)/√2
-  const wx = (ix - iz) * 0.707, wz = (-ix - iz) * 0.707;
+  // screen-relative: camera sits due south of the hero looking north,
+  // so screen up = -Z, screen down = +Z, screen right = +X.
+  const wx = ix, wz = iz;
   if (hero.downT > 0) {
     hero.downT -= dt;
     if (hero.downT <= 0) {
@@ -2715,9 +2716,11 @@ function updateHeroSquad(dt) {
       toast("👑 The king is back on his feet!");
     }
   } else {
-    const speed = S.heroSpeed * (G.rallyT > 0 ? 1.18 : 1);
-    hero.vx = lerp(hero.vx, wx * speed, clamp(dt * 9, 0, 1));
-    hero.vz = lerp(hero.vz, wz * speed, clamp(dt * 9, 0, 1));
+    const tilt = Math.hypot(wx, wz);
+    const speed = S.heroSpeed * (G.rallyT > 0 ? 1.18 : 1) * (tilt > 0.92 ? 1.14 : 1);
+    const accel = tilt > 0.05 ? 13 : 16; // start fast, stop faster
+    hero.vx = lerp(hero.vx, wx * speed, clamp(dt * accel, 0, 1));
+    hero.vz = lerp(hero.vz, wz * speed, clamp(dt * accel, 0, 1));
     hero.x += hero.vx * dt; hero.z += hero.vz * dt;
     collideWalls(hero, 0.62);
     const sp = Math.hypot(hero.vx, hero.vz);
@@ -3146,10 +3149,10 @@ function updateCamera(dt) {
     const a = G.time * 0.07;
     tx = -14 + Math.cos(a) * 7; tz = Math.sin(a) * 7;
   } else {
-    tx = hero.x + hero.vx * 0.32; tz = hero.z + hero.vz * 0.32;
+    tx = hero.x + hero.vx * 0.48; tz = hero.z + hero.vz * 0.48;
   }
-  camTarget.x = lerp(camTarget.x, tx, clamp(dt * 3.6, 0, 1));
-  camTarget.z = lerp(camTarget.z, tz, clamp(dt * 3.6, 0, 1));
+  camTarget.x = lerp(camTarget.x, tx, clamp(dt * 5.2, 0, 1));
+  camTarget.z = lerp(camTarget.z, tz, clamp(dt * 5.2, 0, 1));
   const portrait = innerHeight > innerWidth;
   const back = portrait ? 25 : 20.5, height = portrait ? 31 : 26;
   G.shake = Math.max(0, G.shake - dt * 2.4);
@@ -3230,6 +3233,21 @@ function applyModelGeometries() {
 }
 // ---------------- loop, input, init ----------------
 let lastT = performance.now();
+let fpsEma = 60, qualityLevel = 0, qualityT = 0;
+function autoQuality(dt) {
+  if (dt <= 0 || G.mode !== "playing") return;
+  fpsEma = lerp(fpsEma, 1 / Math.max(dt, 0.001), 0.04);
+  qualityT += dt;
+  if (qualityT < 3.5 || qualityLevel >= 3) return;
+  qualityT = 0;
+  if (fpsEma < 38) {
+    qualityLevel++;
+    if (qualityLevel === 1) renderer.setPixelRatio(Math.min(devicePixelRatio, 1.35));
+    else if (qualityLevel === 2) renderer.setPixelRatio(1);
+    else { sun.castShadow = false; }
+    resize();
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = Math.min(G.dtCap || 0.05, (now - lastT) / 1000);
@@ -3279,11 +3297,17 @@ addEventListener("pointerdown", (ev) => {
 addEventListener("pointermove", (ev) => {
   if (ev.pointerId !== input.joyId) return;
   let dx = ev.clientX - input.joyOx, dy = ev.clientY - input.joyOy;
-  const d = Math.hypot(dx, dy), max = 52;
-  if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+  const d = Math.hypot(dx, dy), max = 56;
+  if (d > max) {
+    // floating stick: origin chases the finger so direction changes stay smooth
+    input.joyOx += dx - dx / d * max;
+    input.joyOy += dy - dy / d * max;
+    stickEl.style.left = input.joyOx + "px"; stickEl.style.top = input.joyOy + "px";
+    dx = dx / d * max; dy = dy / d * max;
+  }
   knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   input.x = dx / max; input.z = dy / max;
-  if (Math.hypot(input.x, input.z) < 0.14) { input.x = 0; input.z = 0; }
+  if (Math.hypot(input.x, input.z) < 0.11) { input.x = 0; input.z = 0; }
 });
 const endJoy = (ev) => {
   if (ev.pointerId !== input.joyId) return;
@@ -3424,7 +3448,7 @@ function runTestMode(testMode) {
         if (d > 1.2) {
           // convert world dir to screen input (inverse of hero mapping)
           const wx = dx / d, wz = dz / d;
-          input.x = (wx - wz) * 0.707; input.z = (-wx - wz) * 0.707;
+          input.x = wx; input.z = wz;
         } else { input.x = 0; input.z = 0; }
       }, 90);
     } else if (testMode === "base") {
