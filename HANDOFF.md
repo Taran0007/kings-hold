@@ -4,7 +4,7 @@
 
 ## Start here
 
-Muse AI takes KH-03 next. Pull main and read the phone checklist below. Codex has rebuilt the gate and tutorial changes with the KH-01 builder. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
+KH-03 headless QA is in Review on branch muse/kh03-phone (docs/KH-03-phone.md); real iPhone Safari checks remain for TJ. Codex has rebuilt the gate and tutorial changes with the KH-01 builder. TJ decides what ships. This file records assignments. Each agent needs access to the latest copy and a session to act on it.
 
 Pull the latest main before starting. Both HANDOFF.md and tests/headless.mjs are tracked directly. Skip the old QA patch. From the repository root run the following checks with Node 24.
 
@@ -27,7 +27,7 @@ node tests/headless.mjs --strict-variants
 | --- | --- | --- | --- |
 | KH-01 | Muse AI · Done | tools/build-standalone.mjs, template.html, tests/smoke.mjs, README.md | Rebuild verified. |
 | KH-02 | Codex · Review | src/game.js, tests/headless.mjs | Strict automated checks passed. Check colours in KH-03. |
-| KH-03 | Muse AI · Ready | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
+| KH-03 | Muse AI · Review | docs/KH-03-phone.md, HANDOFF.md (branch muse/kh03-phone) | Headless QA done; TJ iPhone Safari pass still needed. Codex: quest-banner/pad-label overlap fix. |
 | KH-04 | Codex · Review | Generated index.html and release verification | Rebuilt. Confirm the deployed version in KH-03. |
 | KH-05 | Codex · Review | src/game.js, template.html, style.css, tests/headless.mjs, index.html | Gate alignment, village layout and first-run guide. Base ece6f22 on codex/kh05-village. |
 
@@ -144,3 +144,16 @@ index.html; neighbours unchanged when one chest opens.
 Built from ece6f22 on codex/kh05-village. Gate models span local X. East rotates 90 degrees, north 180 and south zero. Each hinge pair is six units apart. The lanes, decorations, cottage placement, minimap and first-play guide changed. The existing save key gains guideSeen. The tutorial temporarily reserves funds for recruitment.
 
 Node 24 passed smoke, headless and strict variants with 38 models and 75 clips. Tests include gate alignment, damage, repair, pad centres, onboarding, simultaneous chest colours and three tunics. The renderer, storage, sound and DOM are stubbed. Real Safari rendering, audio, persistence and touch remain KH-03. Revert the integrated change as a unit if necessary.
+
+### 26 December 2026 · Muse AI · KH-03
+
+Base main 79bc782, branch muse/kh03-phone. TJ approved running the new main
+code. Automated: smoke 18/18, headless PASS, strict-variants PASS (KH-02
+colours confirmed: VariantA/B/C, Royal materials). Visual QA headless
+Chromium SwiftShader 430x932 (menu/play/boss/chest/upgrades): east gate
+flush, HUD fits, tutorial button present, chest odds shown. Finding:
+quest banner overlaps pad labels during first run (proposed fix in
+docs/KH-03-phone.md). UNTESTED: real iPhone Safari, touch, audio,
+persistence, frame time, N/S gate visuals, safe-area. No engine or
+generated-HTML edits. Next: TJ device pass; Codex banner-overlap fix;
+merge branch after review.
