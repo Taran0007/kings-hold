@@ -17,7 +17,7 @@ let seed=21;Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/42949
 Object.assign(globalThis,{window:globalThis,matchMedia:()=>({matches:false}),self:globalThis,innerWidth:390,innerHeight:844,devicePixelRatio:2,location:{search:''},requestAnimationFrame:noop,addEventListener:noop,document:{getElementById:get,createElement:el,addEventListener:noop},localStorage:{getItem:()=>null,setItem:noop}});
 for(let id of ['three','loader','bgu','skeleton','main']){
  let s=script(id+'-src').replaceAll("'three'","'./three.mjs'").replaceAll('"three"','"./three.mjs"').replaceAll("'buffer-geometry-utils'","'./bgu.mjs'").replace('"gltf-loader"','"./loader.mjs"').replace('"skeleton-utils"','"./skeleton.mjs"');
- if(id==='main')s=s.replace('new T.WebGLRenderer({ canvas, antialias: true })','{shadowMap:{},render(){},setPixelRatio(){},setSize(){}}')+'\nexport {loop,lastT,input,openUpgrades,closeUpgrades,pauseGame,resumeGame,chests,openChest,revealChest,collectChest,refreshTower,towers,startWave,GATES,damageGate,updateGateDoors,completePad,guideStep,updateWaveFlow,colliders,villagers,applyChestRarity};';
+ if(id==='main')s=s.replace('new T.WebGLRenderer({ canvas, antialias: true })','{shadowMap:{},render(){},setPixelRatio(){},setSize(){}}')+'\nexport {loop,lastT,input,openUpgrades,closeUpgrades,pauseGame,resumeGame,chests,openChest,revealChest,collectChest,refreshTower,towers,startWave,GATES,damageGate,updateGateDoors,completePad,guideStep,updateWaveFlow,colliders,villagers,applyChestRarity,fireProjectile,updateProjectiles,damageHero,updateHeroSquad,questGoal,projectiles};';
  fs.writeFileSync(join(dir,id+'.mjs'),s)
 }
 const m=await import(pathToFileURL(join(dir,'main.mjs')));
@@ -26,6 +26,59 @@ const {G,hero,MODELS,pads,startRun,enemies,spawnEnemy}=window.__KH;
 assert.equal(get('playBtn').disabled,false);assert.equal(Object.keys(MODELS).length,38);assert.equal(Object.values(MODELS).reduce((t,a)=>t+a.animations.length,0),75);
 startRun();assert.equal(pads().length,16);assert.equal(G.mode,'playing');console.log('PASS startup, pads and animations');
 function frames(n){for(let i=0;i<n;i++)m.loop(m.lastT+1000/60)}
+for(const wave of [3,8]){
+  startRun(); G.wave=wave;
+  const shot={x:hero.x+5,z:hero.z,tx:hero.x,tz:hero.z,dmg:10,kind:'spit',targetObj:hero};
+  const spit=m.fireProjectile(shot);
+  assert.ok(spit.hostile);
+  m.updateProjectiles(1);
+  assert.equal(hero.hp,110);
+  const foe=spawnEnemy('grunt','E',{x:12,z:1});
+  const hp=foe.hp;
+  const arrow=m.fireProjectile({x:0,z:0,tx:foe.x,tz:foe.z,target:foe,dmg:60});
+  assert.equal(arrow,spit);
+  m.updateProjectiles(1);
+  assert.equal(hero.hp,110,'Friendly shot inherited spitter damage target');
+  assert.ok(foe.hp<hp);
+  // A spitter fires at the old location. The king dodges it.
+  m.fireProjectile(shot);
+  hero.z+=3; m.updateProjectiles(1); assert.equal(hero.hp,110);
+  spawnEnemy('brute','E',{x:-23,z:0});
+  G.coins=486;
+  for(let attempt=0;attempt<3;attempt++){
+    const coins=G.coins;
+    m.damageHero(999);m.damageHero(999);
+    assert.equal(G.coins,coins-Math.floor(coins/2));
+    assert.equal(hero.downT,5);
+    for(let i=0;i<305;i++)m.updateHeroSquad(1/60);
+    assert.ok(hero.shieldT>3.8 && hero.downT===0);
+    assert.ok(Math.hypot(hero.x+23,hero.z)>5);
+    assert.equal(hero.hp,120);
+    m.damageHero(999);assert.equal(hero.hp,120);
+    for(let i=0;i<240;i++)m.updateHeroSquad(1/60);
+    m.damageHero(10);assert.equal(hero.hp,110);
+  }
+}
+startRun();
+for (let i=0;i<175;i++) m.fireProjectile({x:1,z:1,tx:3,tz:1,dmg:2});
+assert.equal(new Set(m.projectiles).size,160);
+assert.equal(m.projectiles.length,160);
+m.updateProjectiles(1);
+assert.equal(hero.hp,120);
+assert.equal(m.projectiles.length,0);
+console.log('PASS waves 3 and 8, projectile reuse, dodging and six respawns with shield expiry');
+startRun();
+G.questIdx=6;frames(2);
+assert.equal(m.questGoal().id,'mine');
+assert.equal(get('questPointer').hidden,false);
+assert.equal(get('questDistance').textContent,'37 m');
+assert.ok(Number.isFinite(parseFloat(get('questNeedle').style.transform.slice(7))));
+hero.x=-33;hero.z=-32;frames(1);assert.equal(get('questPointer').hidden,true);
+G.questIdx=7;frames(1);assert.equal(m.questGoal().x,52);
+G.questIdx=8;frames(1);assert.equal(get('questPointer').hidden,true);
+assert.ok(html.includes('Made by <strong>TJ SINGH</strong>'));
+console.log('PASS quest guidance, arrival, objective change and creator credit');
+
 get('playBtn').onclick();
 assert.equal(m.guideStep,1);
 m.updateWaveFlow(30);

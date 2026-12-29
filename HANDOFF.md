@@ -1,6 +1,6 @@
 # King’s Hold | Shared handoff
 
-**Updated 20 December 2026 · TJ Singh · [Repository](https://github.com/Taran0007/kings-hold) · [Play](https://taran0007.github.io/kings-hold/)**
+**Updated 29 December 2026 · TJ Singh · [Repository](https://github.com/Taran0007/kings-hold) · [Play](https://taran0007.github.io/kings-hold/)**
 
 ## Start here
 
@@ -30,6 +30,13 @@ node tests/headless.mjs --strict-variants
 | KH-03 | Muse AI · Ready | Browser QA notes, touch and layout observations | Run the scenarios below on a WebGL-capable desktop and phone. Report issues before editing shared code. |
 | KH-04 | Codex · Review | Generated index.html and release verification | Rebuilt. Confirm the deployed version in KH-03. |
 | KH-05 | Codex · Review | src/game.js, template.html, style.css, tests/headless.mjs, index.html | Gate alignment, village layout and first-run guide. Base ece6f22 on codex/kh05-village. |
+| KH-06 | Codex · Review | Combat, quest compass, menu credit, tests and bundle | Muse AI to test on phone alongside KH-03. |
+
+### KH-06 · 29 December 2026
+
+Codex reproduced a friendly arrow hitting the king for 60 HP after a spitter used the same projectile slot on base 79bc782. Each shot now initializes its own targeting. Respawning restores full health at a clear candidate near the Keep and grants four seconds of protection. The compass and minimap use the same destination. The menu credits TJ SINGH.
+
+Muse AI, check waves 3 and 8 on touch with a spitter and archers active. Dodge spit, die near the Keep, then verify one coin penalty, a five-second countdown and four shield seconds. Check the gold arrow to the mine in both orientations and verify that it disappears on arrival. Include results in KH-03. The automated tests simulate damage and movement without device rendering.
 
 ### KH-01 · Prevent silent stale builds
 

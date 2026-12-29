@@ -143,3 +143,12 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
 #guideTitle{display:block;color:#ffd969;font-weight:1000;font-size:16px;margin-bottom:3px}
 #guideDone{margin-left:auto;pointer-events:auto;background:#ffda71;color:#422c13;font:inherit;font-weight:950;border:0;border-radius:12px;min-height:44px;padding:0 13px}
 @media(max-height:510px) and (min-width:600px){#guide{width:42vw;bottom:10px;padding:7px 10px;font-size:12px}#guideTitle{font-size:14px}}
+
+.creator{display:flex;align-items:center;justify-content:center;gap:7px;margin:0 0 16px;color:#85552c;font-size:14px;font-weight:750}
+.creator strong{letter-spacing:.12em;font-weight:1000;color:#683911}
+.creator::before,.creator::after{content:"";width:42px;height:2px;background:linear-gradient(90deg,transparent,#c88718)}
+.creator::after{transform:scaleX(-1)}
+#questPointer{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+#questNeedle{position:absolute;left:-21px;top:-21px;filter:drop-shadow(0 3px 2px #33180580)}
+#questDistance{position:absolute;top:21px;left:0;transform:translateX(-50%);white-space:nowrap;padding:1px 7px;background:#342314ee;border:1px solid #ffce46;color:#fff6cc;border-radius:12px;font-size:12px;font-weight:1000}
+#upgradeBtn.questFocus{outline:3px solid #ffda3d;box-shadow:0 0 12px #ffe973}

@@ -154,6 +154,15 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
 #guideDone{margin-left:auto;pointer-events:auto;background:#ffda71;color:#422c13;font:inherit;font-weight:950;border:0;border-radius:12px;min-height:44px;padding:0 13px}
 @media(max-height:510px) and (min-width:600px){#guide{width:42vw;bottom:10px;padding:7px 10px;font-size:12px}#guideTitle{font-size:14px}}
 
+.creator{display:flex;align-items:center;justify-content:center;gap:7px;margin:0 0 16px;color:#85552c;font-size:14px;font-weight:750}
+.creator strong{letter-spacing:.12em;font-weight:1000;color:#683911}
+.creator::before,.creator::after{content:"";width:42px;height:2px;background:linear-gradient(90deg,transparent,#c88718)}
+.creator::after{transform:scaleX(-1)}
+#questPointer{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+#questNeedle{position:absolute;left:-21px;top:-21px;filter:drop-shadow(0 3px 2px #33180580)}
+#questDistance{position:absolute;top:21px;left:0;transform:translateX(-50%);white-space:nowrap;padding:1px 7px;background:#342314ee;border:1px solid #ffce46;color:#fff6cc;border-radius:12px;font-size:12px;font-weight:1000}
+#upgradeBtn.questFocus{outline:3px solid #ffda3d;box-shadow:0 0 12px #ffe973}
+
 </style>
 
 </head>
@@ -174,6 +183,14 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   </div>
   <div id="baseBar"><span>Keep</span><i><em id="baseFill"></em></i><b id="baseHp"></b></div>
   <div id="heroBar"><span>King Lv <b id="heroLv">1</b></span><i><em id="xpFill"></em></i><b id="squadInfo"></b></div>
+  <div id="questPointer" hidden aria-hidden="true">
+    <svg id="questNeedle" viewBox="0 0 48 48" width="42" height="42">
+      <path d="M5 5L44 24 5 43 14 24Z" fill="#ffbf22" stroke="#542814" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M5 5L44 24 5 43 14 24Z" fill="none" stroke="#fff5bd" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M9 9L39 24H17Z" fill="#ffed73"/>
+    </svg>
+    <span id="questDistance"></span>
+  </div>
   <div id="objective"></div>
   <div id="guide" hidden>
     <div aria-live="polite"><strong id="guideTitle"></strong><span id="guideHint"></span></div>
@@ -200,7 +217,7 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
   <div class="panel startPanel">
     <div class="crownBadge"></div>
     <h1>King's <span>Hold</span></h1>
-    <p class="tag">Raise your guard. Hold the three gates.</p>
+    <p class="creator">Made by <strong>TJ SINGH</strong></p>
     <div class="how">
       <div><b>Run</b><span>Joystick / WASD. Your archers follow and auto-fire.</span></div>
       <div><b>Stack</b><span>Kills drop coins. They pile into a tower on your back.</span></div>
@@ -7983,7 +8000,7 @@ const G = {
   goldenT: 35, comebackUsed: false, lastStandUsed: false, reviveUsed: false,
   questIdx: 0, runCrowns: 0, waveKills: 0, totalEarned: 0, startedAt: 0,
 };
-const hero = { x: -16, z: 0, vx: 0, vz: 0, angle: Math.PI / 2, hp: 120, maxHp: 120, mesh: null, stack: null, stackLean: 0, downT: 0, hurtT: 0 };
+const hero = { x: -16, z: 0, vx: 0, vz: 0, angle: Math.PI / 2, hp: 120, maxHp: 120, mesh: null, stack: null, stackLean: 0, downT: 0, hurtT: 0, shieldT: 0, life: 0 };
 let squad = [], enemies = [], towers = [], pads = [], chests = [], pickups = [], projectiles = [];
 let bossRef = null, boulderRef = null, campRef = null;
 const input = { x: 0, z: 0, keys: {}, joyId: null, joyOx: 0, joyOy: 0 };
@@ -8101,13 +8118,16 @@ for (let i = 0; i < 160; i++) {
   projPool.push({ mesh: m, active: false });
 }
 function fireProjectile(o) {
-  const p = projPool.find((x) => !x.active) || projPool[0];
+  // Recycle only one list entry even at the projectile limit.
+  const p = projPool.find(x => !x.active) || projectiles.shift();
   Object.assign(p, {
     active: true, x: o.x, y: o.y ?? 1.6, z: o.z, target: o.target || null,
     tx: o.tx, tz: o.tz, ty: o.ty ?? 1.0, speed: o.speed || 26, dmg: o.dmg,
     kind: o.kind || "arrow", splash: o.splash || 0, pierce: o.pierce || 0,
     fromTower: !!o.fromTower, arc: o.arc || 0, t: 0, sx: o.x, sy: o.y ?? 1.6, sz: o.z,
-    dur: 0, hitSet: new Set(),
+    // A pooled spit can become an arrow, bolt or shell on the very next frame.
+    hostile: o.kind === "spit", targetObj: o.targetObj ?? null,
+    life: hero.life, rain: false, crit: o.crit, dur: 0, hitSet: new Set(),
   });
   const d = Math.hypot(p.tx - p.x, p.tz - p.z);
   p.dur = Math.max(0.12, d / p.speed);
@@ -8593,6 +8613,8 @@ function killEnemy(e, opts = {}) {
     meta.crowns += 2; saveMeta();
     toast("👑 +2 crowns for slaying the giant!");
     checkAchievement("giant");
+    G.giantSlain = true;
+    checkQuest();
   } else if ((e.type === "brute" || e.type === "shaman") && Math.random() < 0.3) {
     spawnChest(e.x, e.z);
   } else if (Math.random() < 0.022 + S.chestLuck * 0.1) {
@@ -8675,12 +8697,36 @@ function updateProjectiles(dt) {
 function hitFriendly(p) {
   const t = p.targetObj;
   if (!t) return;
-  if (t === hero) damageHero(p.dmg);
+  if (t === hero) {
+    // Spit lands where it was aimed. Moving away dodges it.
+    if (p.life === hero.life && dist2(p.tx,p.tz,hero.x,hero.z) <= 1.6 ** 2) damageHero(p.dmg);
+  }
   else if (t.pad) { t.hp -= p.dmg; burst(t.x, 3.4, t.z, 0xff7a5c, 8, 3, 3, 1); if (t.hp <= 0) destroyTower(t); }
   else damageArcher(t, p.dmg);
 }
+function kingExposed() {
+  return hero.downT <= 0 && hero.shieldT <= 0;
+}
+function restoreKing() {
+  hero.life++;
+  hero.downT = hero.hurtT = hero.vx = hero.vz = 0;
+  hero.hp = hero.maxHp = S.heroHp;
+  hero.shieldT = 4;
+}
+function respawnKing() {
+  // Prefer the usual keep entrance unless enemies are camping there.
+  let best = -1;
+  for (const [x,z] of [[-23,0],[-19,0],[-16,-4],[-16,4],[-13,0]]) {
+    let clearance = 12 ** 2;
+    for (const e of enemies) if (!e.dying) clearance = Math.min(clearance,dist2(x,z,e.x,e.z));
+    if (clearance > best) { best = clearance; hero.x = x; hero.z = z; }
+  }
+  restoreKing();
+  hero.mesh.position.set(hero.x,0,hero.z);
+  camTarget.set(hero.x,0,hero.z);
+}
 function damageHero(dmg) {
-  if (hero.downT > 0 || G.mode !== "playing") return;
+  if (!kingExposed() || G.mode !== "playing") return;
   dmg *= (1 - S.heroArmour);
   hero.hp -= dmg; hero.hurtT = 0.25;
   floater(hero.x, 3.2, hero.z, `-${Math.round(dmg)}`, "hurt", 21);
@@ -8688,12 +8734,12 @@ function damageHero(dmg) {
   sfx.hurt(); addShake(0.18); buzz(30);
   if (hero.hp <= 0) {
     if (S.revive > 0 && !G.reviveUsed) {
-      G.reviveUsed = true; hero.hp = S.heroHp;
+      G.reviveUsed = true; restoreKing();
       banner("PHOENIX CROWN!");
       burst(hero.x, 2, hero.z, 0xff8a3a, 60, 6, 7, 1.4);
       for (const e of enemies) if (dist2(hero.x, hero.z, e.x, e.z) < 90) damageEnemy(e, 90, { noCrit: true });
     } else {
-      hero.downT = 5; hero.hp = 0;
+      hero.downT = 5; hero.hp = hero.vx = hero.vz = 0;
       const lost = Math.floor(G.coins * 0.5);
       G.coins -= lost; dropCoins(hero.x, hero.z, lost);
       banner("KING DOWN!");
@@ -8804,7 +8850,7 @@ function updateEnemies(dt) {
       tx = e.homeX + Math.sin(G.time * 0.4 + e.phase) * 2.4;
       tz = e.homeZ + Math.cos(G.time * 0.33 + e.phase) * 2.4;
       attackWhat = null;
-    } else if (heroD < 6.5 && hero.downT <= 0 && !e.def.boss) {
+    } else if (heroD < 6.5 && kingExposed() && !e.def.boss) {
       tx = hero.x; tz = hero.z; attackWhat = "hero";
     } else if (e.gate.alive && !(e.x < BASE.x1 - 1 && e.x > BASE.x0 && Math.abs(e.z) < BASE.z1)) {
       // head to gate mouth, then smash it
@@ -8814,14 +8860,14 @@ function updateEnemies(dt) {
       if (Math.hypot(tx - e.x, tz - e.z) > attackRange && e.def.ranged) attackWhat = null;
     } else {
       tx = KEEP.x + 3.4; tz = KEEP.z; attackWhat = "keep"; attackRange = 2.2 * e.def.scale;
-      if (heroD < 9 && hero.downT <= 0) { tx = hero.x; tz = hero.z; attackWhat = "hero"; }
+      if (heroD < 9 && kingExposed()) { tx = hero.x; tz = hero.z; attackWhat = "hero"; }
     }
     // spitter prefers towers/hero at range
     if (e.def.ranged && !e.camp) {
       let bestT = null, bd = 15 * 15;
       for (const tw of towers) { const d = dist2(e.x, e.z, tw.x, tw.z); if (d < bd) { bd = d; bestT = tw; } }
       if (bestT && heroD > 7) { tx = bestT.x; tz = bestT.z; attackWhat = "tower"; e.towerTarget = bestT; attackRange = e.def.ranged; }
-      else if (heroD < 13) { tx = hero.x; tz = hero.z; attackWhat = "hero"; attackRange = e.def.ranged; }
+      else if (heroD < 13 && kingExposed()) { tx = hero.x; tz = hero.z; attackWhat = "hero"; attackRange = e.def.ranged; }
     }
     // shaman heals pack, keeps distance
     if (e.def.healer) {
@@ -8855,17 +8901,19 @@ function updateEnemies(dt) {
         e.cd = e.def.boss ? 1.5 : 1.05;
         e.attackT = 0;
         const dmg = e.def.dmg * (1 + (G.wave - 1) * 0.045);
+        const life = hero.life;
         setTimeout(() => {
-          if (e.dying || G.mode !== "playing") return;
+          if (e.dying || !enemies.includes(e) || G.mode !== "playing") return;
           if (attackWhat === "gate") {
             damageGate(e.gate, dmg, e.x, e.z);
             if (S.thorns > 0) damageEnemy(e, S.thorns, { noCrit: true, elemental: false });
             if (e.def.boss) { addShake(0.5); tone(64, 0.35, "sine", 0.24, -24); }
           } else if (attackWhat === "keep") damageKeep(dmg);
           else if (attackWhat === "hero") {
+            if (life !== hero.life || !kingExposed()) return;
             if (e.def.ranged) {
-              fireProjectile({ x: e.x, y: 1.7, z: e.z, tx: hero.x, tz: hero.z, ty: 1.4, dmg, kind: "spit", speed: 15, arc: 1.6 }).hostile = true;
-              projectiles[projectiles.length - 1].targetObj = hero;
+              if (dist2(e.x,e.z,hero.x,hero.z) > attackRange ** 2) return;
+              fireProjectile({ x: e.x, y: 1.7, z: e.z, tx: hero.x, tz: hero.z, ty: 1.4, dmg, kind: "spit", speed: 15, arc: 1.6, targetObj: hero });
             } else if (Math.hypot(hero.x - e.x, hero.z - e.z) < 3.4 * e.def.scale) {
               damageHero(dmg);
               if (e.type === "brute" || e.def.boss) {
@@ -8875,8 +8923,7 @@ function updateEnemies(dt) {
             }
           } else if (attackWhat === "tower" && e.towerTarget) {
             const tw = e.towerTarget;
-            const pr = fireProjectile({ x: e.x, y: 1.7, z: e.z, tx: tw.x, tz: tw.z, ty: 3.6, dmg, kind: "spit", speed: 15, arc: 1.8 });
-            pr.hostile = true; pr.targetObj = tw;
+            fireProjectile({ x: e.x, y: 1.7, z: e.z, tx: tw.x, tz: tw.z, ty: 3.6, dmg, kind: "spit", speed: 15, arc: 1.8, targetObj: tw });
           }
         }, e.def.boss ? 420 : 300);
       }
@@ -9179,6 +9226,7 @@ function checkCampClear() {
   spawnChest(52, -26, campRef.level >= 2 ? "royal" : "golden");
   dropCoins(52, -26, 120 * campRef.level * S.coinMult);
   checkAchievement("ruins");
+  checkQuest();
 }
 function spawnCamp(level = 1) {
   campRef = { level, cleared: false };
@@ -9254,7 +9302,7 @@ const QUESTS = [
   { text: "Survive to wave 3", check: () => G.wave >= 3, reward: 40 },
   { text: "Use the Forge pad (🔨) — more damage", check: () => (pads.find((p) => p.id === "forge")?.level || 0) >= 1, reward: 40 },
   { text: "Open a chest (elites & giants drop them)", check: () => G.chestsOpened >= 1, reward: 60 },
-  { text: "Slay the Giant on wave 5", check: () => G.wave >= 6, reward: 100 },
+  { text: "Slay the Giant on wave 5", check: () => G.giantSlain, reward: 100 },
   { text: "Build the Gold Mine (north pines ⛏️)", check: () => (pads.find((p) => p.id === "mine")?.level || 0) >= 1, reward: 80 },
   { text: "Clear the Ruins camp (far east, minimap)", check: () => campRef?.cleared, reward: 150 },
   { text: "Reach wave 10", check: () => G.wave >= 10, reward: 150 },
@@ -9262,6 +9310,64 @@ const QUESTS = [
   { text: "Reach wave 15", check: () => G.wave >= 15, reward: 250 },
   { text: "Reach wave 20 — hold the kingdom!", check: () => G.wave >= 20, reward: 400 },
 ];
+// One target for the world marker, compass and minimap.
+const ruinsGoal = {x:52,z:-26};
+function questGoal() {
+  if (guideStep) return guideStep < 3 ? pads.find(p=>p.id==="recruit") : null;
+  switch (G.questIdx) {
+    case 0: return pads.find(p=>p.id==="recruit");
+    case 1: return pads.find(p=>p.id===(hero.z>0 ? "towerSE" : "towerNE"));
+    case 3: return pads.find(p=>p.id==="forge");
+    case 4: return chests.reduce((best,c)=>!best || dist2(hero.x,hero.z,c.x,c.z) <
+      dist2(hero.x,hero.z,best.x,best.z) ? c : best, null);
+    case 5: return bossRef;
+    case 6: return pads.find(p=>p.id==="mine");
+    case 7: return ruinsGoal;
+    default: return null;
+  }
+}
+function floorRing(radius, color) {
+  const ring = new T.Mesh(new T.RingGeometry(radius-.16,radius,48),
+    new T.MeshBasicMaterial({color,transparent:true,depthWrite:false}));
+  ring.rotation.x = -Math.PI/2;
+  ring.visible = false;
+  scene.add(ring);
+  return ring;
+}
+const questRing = floorRing(2.56,0xffda32), shieldRing = floorRing(1.37,0x70faff);
+const origin = new T.Vector3(), sample = new T.Vector3();
+function updateCompass() {
+  const active = G.mode === "playing";
+  const goal = active && hero.downT<=0 && questGoal();
+  const pointer = $("questPointer");
+  $("upgradeBtn").classList.toggle("questFocus",active && !guideStep && G.questIdx===9);
+  shieldRing.visible = active && hero.shieldT>0;
+  if (shieldRing.visible) {
+    shieldRing.position.set(hero.x,.19,hero.z);
+    shieldRing.material.opacity=.78+.22*Math.cos(G.time*10);
+  }
+  pointer.hidden = true;
+  questRing.visible = !!goal;
+  if (!goal) return;
+  questRing.position.set(goal.x,.18,goal.z);
+  questRing.scale.setScalar(1+.05*Math.sin(G.time*5));
+  const dx=goal.x-hero.x, dz=goal.z-hero.z, distance=Math.hypot(dx,dz);
+  if (distance<2.45) return;
+  // Project a short ground segment so even destinations behind the camera
+  // give the correct screen direction while the camera follows the king.
+  camera.updateMatrixWorld();
+  origin.set(hero.x,.4,hero.z).project(camera);
+  sample.set(hero.x+dx/distance,.4,hero.z+dz/distance).project(camera);
+  const angle=Math.atan2((origin.y-sample.y)*innerHeight,(sample.x-origin.x)*innerWidth);
+  const radius=Math.min(innerWidth*.31,innerHeight*.19,165);
+  const x=clamp((1+origin.x)*innerWidth/2+radius*Math.cos(angle),32,innerWidth-32);
+  const y=clamp((1-origin.y)*innerHeight/2+radius*Math.sin(angle),55,innerHeight-65);
+  pointer.style.transform="translate("+x+"px,"+y+"px)";
+  $("questNeedle").style.transform="rotate("+angle+"rad)";
+  const label=Math.ceil(distance)+" m";
+  if ($("questDistance").textContent!==label) $("questDistance").textContent=label;
+  pointer.hidden=false;
+}
 function checkQuest() {
   while (G.questIdx < QUESTS.length && QUESTS[G.questIdx].check()) {
     const q = QUESTS[G.questIdx++];
@@ -9349,7 +9455,7 @@ function updateHUD() {
   $("baseHp").textContent = `${Math.ceil(KEEP.hp)}/${Math.round(KEEP.maxHp)}`;
   $("heroLv").textContent = G.level;
   $("xpFill").style.width = clamp(G.xp / G.xpNext * 100, 0, 100) + "%";
-  $("squadInfo").textContent = `🏹${squad.filter((a) => a.downT <= 0).length}/${squad.length} ❤️${Math.ceil(Math.max(0, hero.hp))}`;
+  $("squadInfo").textContent = `🏹${squad.filter((a) => a.downT <= 0).length}/${squad.length} ${hero.downT > 0 ? "⏳"+Math.ceil(hero.downT)+"s" : hero.shieldT > 0 ? "🛡️"+Math.ceil(hero.shieldT)+"s" : "❤️"+Math.ceil(Math.max(0,hero.hp))}`;
   const comboEl = $("combo");
   if (G.combo >= 5 && G.time - G.comboT < 3.2) {
     comboEl.hidden = false;
@@ -9494,7 +9600,7 @@ function clearEntities() {
 let guideStep = 0;
 const lessons = [
   null,
-  ["Move your king", "Drag on the ground or use WASD. Find the gold ring on your map."],
+  ["Move your king", "Drag on the ground or use WASD. Follow the gold arrow to the archer pad."],
   ["Recruit an archer", "Stand on +1 Archer under the bouncing arrow until you spend 25 coins."],
   ["Defend the Keep", "Archers fire automatically. Collect dropped coins and use Walls +Repair to rebuild gates."]
 ];
@@ -9530,7 +9636,7 @@ function startRun(tutorial = false) {
     mode: "playing", wave: 0, phase: "prep", phaseT: 14, spawnQueue: [],
     coins: 30 + metaLv("purse") * 25, coinsShown: 0, gems: 0, kills: 0,
     chestsOpened: 0, combo: 0, bestCombo: 0, xp: 0, level: 1, xpNext: 30,
-    rainCd: 0, rallyCd: 0, rallyT: 0, speedMult: 1, questIdx: 0,
+    rainCd: 0, rallyCd: 0, rallyT: 0, speedMult: 1, questIdx: 0, giantSlain: false,
     comebackUsed: false, lastStandUsed: false, reviveUsed: false,
     pendingChoice: 0, totalEarned: 0, goldenT: 40, startedAt: performance.now(),
     ffUnlocked: metaLv("ff") > 0,
@@ -9550,7 +9656,7 @@ function startRun(tutorial = false) {
   createPads();
   computeStats();
   hero.x = -16; hero.z = 0; hero.angle = Math.PI / 2; hero.hp = S.heroHp; hero.maxHp = S.heroHp;
-  hero.downT = 0; hero.mesh.rotation.x = 0;
+  hero.life++; hero.downT = hero.shieldT = hero.hurtT = 0; hero.mesh.rotation.x = 0;
   const startArchers = 3 + metaLv("squad");
   for (let i = 0; i < startArchers; i++) {
     const slot = formationSlot(i);
@@ -9624,6 +9730,7 @@ function initVillagers() {
 }
 let wallArcherMeshes = [];
 function updateHeroSquad(dt) {
+  hero.shieldT = Math.max(0, hero.shieldT - dt);
   // input vector
   let ix = input.x, iz = input.z;
   const k = input.keys;
@@ -9640,11 +9747,11 @@ function updateHeroSquad(dt) {
   if (hero.downT > 0) {
     hero.downT -= dt;
     if (hero.downT <= 0) {
-      hero.x = KEEP.x + 5; hero.z = KEEP.z; hero.hp = S.heroHp * 0.7;
+      respawnKing();
       hero.mesh.rotation.x = 0;
       if (hero.mesh.userData.mixer) { hero.mesh.userData.oneShotUntil = 0; playClip(hero.mesh, "Celebrate", false); }
       burst(hero.x, 2, hero.z, 0x7ee7ff, 30, 4, 5, 1.1);
-      toast("👑 The king is back on his feet!");
+      toast("Full health · Shielded for 4s");
     }
   } else {
     const tilt = Math.hypot(wx, wz);
@@ -9714,7 +9821,7 @@ function updateHeroSquad(dt) {
         a.cd = S.archerRate / (S.auraRate * rallyRate) * rand(0.9, 1.1);
         a.attackT = 0;
         const dmg = S.archerDmg * S.auraDmg * (G.rallyT > 0 ? 1.15 : 1);
-        setTimeout(() => { if (a.downT <= 0 && target.hp > 0) shootArrow(a.x, 1.75, a.z, target, dmg); }, 240);
+        setTimeout(() => { if (a.downT <= 0 && target.hp > 0 && squad.includes(a) && enemies.includes(target)) shootArrow(a.x, 1.75, a.z, target, dmg); }, 240);
       }
     }
     if (a.attackT >= 0) { a.attackT += dt * 2.6; if (a.attackT > 1) a.attackT = -1; }
@@ -9805,13 +9912,14 @@ function updateTowers(dt) {
 let padToastT = 0;
 function updatePads(dt) {
   padToastT = Math.max(0, padToastT - dt);
+  const goal = questGoal();
   for (const pad of pads) {
     const locked = G.wave < (pad.def.unlockWave || 0);
     const maxed = pad.level >= pad.def.max;
     const cost = padCost(pad);
     const remaining = cost - pad.paid;
     const permitted = !guideStep || (pad.id === "recruit" && !pad.level);
-    pad.arrow.visible = permitted && !locked && !maxed && G.coins >= remaining && G.mode === "playing";
+    pad.arrow.visible = permitted && !locked && !maxed && (goal ? goal === pad : G.coins >= remaining) && G.mode === "playing";
     if (pad.padTopMat) pad.padTopMat.color.set(locked ? 0x9aa0a8 : maxed ? 0xa8e6a1 : G.coins >= remaining ? 0x68da45 : 0xe7c48c);
     if (pad.arrow.visible) pad.arrow.position.y = 4.35 + Math.sin(G.time * 4.2) * 0.32;
     pad.fill.scale.setScalar(Math.max(0.001, Math.sqrt(clamp(pad.paid / cost, 0, 1))));
@@ -10135,8 +10243,7 @@ function drawMinimap(dt) {
     ctx.fillStyle = "#fff27a";
     ctx.fillRect(mx(c.x) - 3, mz(c.z) - 3, 6, 6);
   }
-  const focus=guideStep && guideStep < 3 ? "recruit" : ({0:"recruit",1:"towerNE",3:"forge",6:"mine"})[G.questIdx];
-  const goal=pads.find(p=>p.id===focus);
+  const goal=questGoal();
   if(goal){ctx.strokeStyle="#fff79c";ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(mx(goal.x),mz(goal.z),5.5+Math.sin(G.time*4),0,7);ctx.stroke()}
   ctx.fillStyle = "#2e6fd8"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(mx(hero.x), mz(hero.z), 4.2, 0, 7); ctx.fill(); ctx.stroke();
@@ -10219,6 +10326,7 @@ function loop(now) {
   updateFloaters(dt);
   updateAmbient(dt);
   updateCamera(dt);
+  updateCompass();
   renderer.render(scene, camera);
 }
 // joystick (dynamic, anywhere not on UI) + keys
