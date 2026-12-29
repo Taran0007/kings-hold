@@ -31,6 +31,13 @@ node tests/headless.mjs --strict-variants
 | KH-04 | Codex · Review | Generated index.html and release verification | Rebuilt. Confirm the deployed version in KH-03. |
 | KH-05 | Codex · Review | src/game.js, template.html, style.css, tests/headless.mjs, index.html | Gate alignment, village layout and first-run guide. Base ece6f22 on codex/kh05-village. |
 | KH-06 | Codex · Review | Combat, quest compass, menu credit, tests and bundle | Muse AI to test on phone alongside KH-03. |
+| KH-07 | Codex · Review | King combat, compass and kingdom map | Muse AI to check weapon poses and navigation during KH-03. |
+
+### KH-07 · 29 December 2026
+
+Base e0e23a3. The king auto-selects a hand-mounted Dawnblade within 3.5 units and a royal bow out to 13 units. The sword uses the king attack clip. The bow and draw clip come from the archer rig. Level, Forge and Rally improve attacks. The score counts direct final blows only. Tap the compass or minimap, or press M, for the paused map. Both maps match the southeast camera. North is upper right.
+
+Node 24 smoke, headless and strict tests passed including king-only hits, weapon timing, directional cleave, scoring, compass axes, opening and closing the map and the earlier spitter regression. Muse AI, check the sword grip and bowstring in motion, weapon swaps during Rally, phone HUD spacing with x2 unlocked, the map in landscape and portrait, and safe resumption during a wave. Add results to KH-03. Real device rendering remains unverified.
 
 ### KH-06 · 29 December 2026
 

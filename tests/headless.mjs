@@ -17,7 +17,7 @@ let seed=21;Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/42949
 Object.assign(globalThis,{window:globalThis,matchMedia:()=>({matches:false}),self:globalThis,innerWidth:390,innerHeight:844,devicePixelRatio:2,location:{search:''},requestAnimationFrame:noop,addEventListener:noop,document:{getElementById:get,createElement:el,addEventListener:noop},localStorage:{getItem:()=>null,setItem:noop}});
 for(let id of ['three','loader','bgu','skeleton','main']){
  let s=script(id+'-src').replaceAll("'three'","'./three.mjs'").replaceAll('"three"','"./three.mjs"').replaceAll("'buffer-geometry-utils'","'./bgu.mjs'").replace('"gltf-loader"','"./loader.mjs"').replace('"skeleton-utils"','"./skeleton.mjs"');
- if(id==='main')s=s.replace('new T.WebGLRenderer({ canvas, antialias: true })','{shadowMap:{},render(){},setPixelRatio(){},setSize(){}}')+'\nexport {loop,lastT,input,openUpgrades,closeUpgrades,pauseGame,resumeGame,chests,openChest,revealChest,collectChest,refreshTower,towers,startWave,GATES,damageGate,updateGateDoors,completePad,guideStep,updateWaveFlow,colliders,villagers,applyChestRarity,fireProjectile,updateProjectiles,damageHero,updateHeroSquad,questGoal,projectiles};';
+ if(id==='main')s=s.replace('new T.WebGLRenderer({ canvas, antialias: true })','{shadowMap:{},render(){},setPixelRatio(){},setSize(){}}')+'\nexport {loop,lastT,input,openUpgrades,closeUpgrades,pauseGame,resumeGame,chests,openChest,revealChest,collectChest,refreshTower,towers,startWave,GATES,damageGate,updateGateDoors,completePad,guideStep,updateWaveFlow,colliders,villagers,applyChestRarity,fireProjectile,updateProjectiles,damageHero,updateHeroSquad,questGoal,projectiles,updateKingAttack,mapPoint};';
  fs.writeFileSync(join(dir,id+'.mjs'),s)
 }
 const m=await import(pathToFileURL(join(dir,'main.mjs')));
@@ -26,6 +26,65 @@ const {G,hero,MODELS,pads,startRun,enemies,spawnEnemy}=window.__KH;
 assert.equal(get('playBtn').disabled,false);assert.equal(Object.keys(MODELS).length,38);assert.equal(Object.values(MODELS).reduce((t,a)=>t+a.animations.length,0),75);
 startRun();assert.equal(pads().length,16);assert.equal(G.mode,'playing');console.log('PASS startup, pads and animations');
 function frames(n){for(let i=0;i<n;i++)m.loop(m.lastT+1000/60)}
+// Exercise the king without running squad AI or enemy timers.
+function kingFrames(n){
+  for(let i=0;i<n;i++){
+    G.time+=1/60;
+    m.updateKingAttack(1/60,0);
+    m.updateProjectiles(1/60);
+  }
+}
+startRun();
+hero.mesh.position.set(hero.x,0,hero.z);
+assert.equal(hero.gear.sword.parent.name,"HandR");
+assert.equal(hero.gear.bow.parent.name,"HandL");
+assert.ok(hero.mesh.userData.actions.RoyalDraw.getClip().tracks.length>=17);
+const front=spawnEnemy("brute","E",{x:hero.x,z:hero.z+2});
+const side=spawnEnemy("brute","E",{x:hero.x+1.4,z:hero.z+2.1});
+const weak=spawnEnemy('grunt','E',{x:hero.x,z:hero.z+3});
+weak.hp=1;
+const rear=spawnEnemy("brute","E",{x:hero.x,z:hero.z-2.7});
+kingFrames(12);
+assert.equal(hero.mesh.userData.current,"Attack");
+assert.equal(front.hp,front.maxHp);
+kingFrames(16);
+assert.ok(front.hp<front.maxHp && side.hp<side.maxHp && rear.hp===rear.maxHp);
+assert.ok(hero.gear.slash.visible);assert.equal(G.kingKills,1);
+const hitHP=front.hp;
+kingFrames(16);assert.equal(front.hp,hitHP);
+startRun();
+const archerTarget=spawnEnemy("brute","E",{x:hero.x+10,z:hero.z});
+assert.equal(G.kingKills,0);archerTarget.hp=1;
+kingFrames(28);assert.equal(hero.mesh.userData.current,"RoyalDraw");
+assert.ok(hero.gear.bow.visible && !hero.gear.sword.visible);
+assert.equal(m.projectiles.length,0);
+kingFrames(16);
+assert.equal(m.projectiles.length,1);
+assert.equal(m.projectiles[0].target,archerTarget);
+assert.ok(Math.abs(m.projectiles[0].sx-hero.x)<2 && m.projectiles[0].sy>0);
+assert.equal(m.projectiles[0].hostile,false);
+kingFrames(30);assert.equal(G.kingKills,1);
+spawnEnemy("brute","E",{x:hero.x+10,z:hero.z});
+kingFrames(16);assert.ok(hero.swing);
+m.damageHero(999);assert.equal(hero.swing,null);
+assert.equal(hero.gear.slash.visible,false);
+startRun();
+const distant=spawnEnemy("brute","E",{x:hero.x+18,z:hero.z});
+kingFrames(100);assert.equal(hero.swing,null);assert.equal(distant.hp,distant.maxHp);
+console.log("PASS king alone, sword arc, bow draw and projectile damage, interruption and range");
+const [cx,cy]=m.mapPoint(0,0);
+for(const [dx,dz,h,v] of [[0,-1,1,-1],[-1,0,-1,-1],[0,1,-1,1],[1,0,1,1]]){
+  const [x,y]=m.mapPoint(dx,dz);
+  assert.equal(Math.sign(x-cx),h);assert.equal(Math.sign(y-cy),v);
+}
+get('realm').width=960;get('realm').height=648;
+const beforeMap=G.phaseT;
+get('rose').onclick();frames(30);
+assert.equal(G.mode,"map");assert.equal(G.phaseT,beforeMap);
+assert.ok(get('gateStatus').textContent.includes('E 100%'));
+get('mapClose').onclick();assert.equal(G.mode,'playing');
+get('mapOpen').onclick();assert.equal(G.mode,'map');get('mapClose').onclick();
+console.log("PASS compass quadrants and map pause, gate readout and resume");
 for(const wave of [3,8]){
   startRun(); G.wave=wave;
   const shot={x:hero.x+5,z:hero.z,tx:hero.x,tz:hero.z,dmg:10,kind:'spit',targetObj:hero};

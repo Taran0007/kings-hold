@@ -1144,6 +1144,7 @@ function computeStats() {
   }
   // forge pad tiers + market/stable/shrine pads feed stats too
   const padLv = (id) => (pads.find((p) => p.id === id)?.level || 0);
+  S.kingPower = Math.pow(1.12, padLv("forge"));
   S.archerDmg *= Math.pow(1.18, padLv("forge"));
   S.towerDmg *= Math.pow(1.12, padLv("forge"));
   S.coinMult *= Math.pow(1.15, padLv("market"));
@@ -1161,7 +1162,7 @@ function computeStats() {
 const G = {
   mode: "menu", // menu | playing | choice | chest | upgrades | paused | over
   time: 0, wave: 0, phase: "prep", phaseT: 0, spawnQueue: [], spawnT: 0,
-  coins: 0, coinsShown: 0, gems: 0, kills: 0, chestsOpened: 0, pity: 0,
+  coins: 0, coinsShown: 0, gems: 0, kills: 0, kingKills: 0, chestsOpened: 0, pity: 0,
   combo: 0, comboT: 0, bestCombo: 0, xp: 0, level: 1, xpNext: 30,
   shake: 0, hitStop: 0, slowMo: 0, speedMult: 1, ffUnlocked: false,
   rainCd: 0, rallyCd: 0, rallyT: 0, interestT: 0, taxT: 0, meteorT: 12, lightningT: 6,
@@ -1292,7 +1293,7 @@ function fireProjectile(o) {
     active: true, x: o.x, y: o.y ?? 1.6, z: o.z, target: o.target || null,
     tx: o.tx, tz: o.tz, ty: o.ty ?? 1.0, speed: o.speed || 26, dmg: o.dmg,
     kind: o.kind || "arrow", splash: o.splash || 0, pierce: o.pierce || 0,
-    fromTower: !!o.fromTower, arc: o.arc || 0, t: 0, sx: o.x, sy: o.y ?? 1.6, sz: o.z,
+    royal: !!o.royal, fromTower: !!o.fromTower, arc: o.arc || 0, t: 0, sx: o.x, sy: o.y ?? 1.6, sz: o.z,
     // A pooled spit can become an arrow, bolt or shell on the very next frame.
     hostile: o.kind === "spit", targetObj: o.targetObj ?? null,
     life: hero.life, rain: false, crit: o.crit, dur: 0, hitSet: new Set(),
@@ -1587,11 +1588,125 @@ function completePad(pad) {
 }
 
 // ---------------- hero & squad ----------------
+// The two rigs share hand joints. Keep the weapon geometry on those joints
+// so movement, hit reactions and the bow's animated strings stay in sync.
+function equipKing() {
+  const root=hero.mesh, u=root.userData;
+  const right=findNode(root,"Hand.R") || u.parts.armR;
+  const left=findNode(root,"Hand.L") || u.parts.armL;
+  const sword=new T.Group();
+  sword.name="Dawnblade";
+  // Diamond cross-section, a silver edge and a blue central fuller.
+  const blade=new T.OctahedronGeometry(1);
+  blade.translate(0,1,0);
+  const steel=mesh(blade,mat(0xe6f9ff,.24),0,.09,0,.128,.74,.062);
+  const crest=mesh(blade,mat(0x359bea,.32),0,.14,0,.052,.61,.069);
+  sword.add(steel,crest,box(0x26356b,0,0,0,.097,.46,.097),
+    box(C.gold,0,.18,0,.61,.095,.12),sph(C.gold,0,-.24,0,.095),
+    sph(0x24eaff,0,.18,.062,.081));
+  for(const side of [-1,1]){
+    const tip=box(0xffda57,side*.265,.235,0,.086,.23,.108);
+    tip.rotation.z=-side*.48;sword.add(tip);
+  }
+  right.add(sword);
+  const bow=cloneNode("archer","Bow") || new T.Group();
+  if (!bow.children.length) bow.add(mesh(new T.TorusGeometry(.54,.039,6,18,Math.PI),
+    mat(C.wood),0,0,0));
+  for(const side of [-1,1]) bow.add(sph(C.gold,0,side*.51,-.145,.067));
+  bow.add(sph(0x41e6ff,0,0,.052,.078));
+  left.add(bow);
+  if (!u.mixer) {
+    sword.position.y=bow.position.y=-.61;
+    u.parts.sword=sword;
+  }
+  const draw=MODELS.archer?.animations.find(c=>c.name==="Attack");
+  if (draw && u.mixer) {
+    const clip=draw.clone();
+    clip.name="RoyalDraw";
+    clip.tracks=clip.tracks.filter(t=>findNode(root,t.name.split(".")[0]));
+    u.actions.RoyalDraw=u.mixer.clipAction(clip);
+  }
+  const slash=new T.Mesh(new T.RingGeometry(2.58,2.84,38,1,.38,Math.PI-.76),
+    new T.MeshBasicMaterial({color:0xffdc54,transparent:true,side:T.DoubleSide,depthWrite:false}));
+  slash.rotation.x=Math.PI/2;
+  scene.add(slash);
+  hero.gear={sword,bow,slash};
+  resetKingAttack();
+}
+function resetKingAttack(){
+  hero.swing=null;hero.attackCd=0;
+  const {sword,bow,slash}=hero.gear;
+  sword.visible=true;bow.visible=slash.visible=false;
+  sword.rotation.set(1.18,0,.35);
+}
+const muzzle=new T.Vector3();
+function updateKingAttack(dt,speed){
+  const {sword,bow,slash}=hero.gear;
+  const u=hero.mesh.userData;
+  hero.attackCd=Math.max(0,hero.attackCd-dt);
+  if (hero.downT>0 || G.mode!=="playing") return;
+  if (!hero.swing && !hero.attackCd && !guideStep){
+    const target=nearestEnemy(hero.x,hero.z,13);
+    if (target){
+      const melee=dist2(hero.x,hero.z,target.x,target.z)<=3.5**2;
+      const clip=melee?"Attack":"RoyalDraw";
+      const duration=(melee ? .77:1.24)/(G.rallyT>0?1.3:1);
+      hero.swing={target,melee,duration,elapsed:0,hit:false};
+      hero.attackCd=duration+.09;
+      sword.visible=melee;bow.visible=!melee;
+      if(playClip(hero.mesh,clip)){
+        u.actions[clip].timeScale=u.actions[clip].getClip().duration/duration;
+        u.oneShotUntil=G.time+duration;
+      }
+    }
+  }
+  const a=hero.swing;
+  slash.visible=false;
+  if(a){
+    a.elapsed+=dt;
+    const t=Math.min(1,a.elapsed/a.duration);
+    if(a.target.dying || a.target.hp<=0)
+      a.target=nearestEnemy(hero.x,hero.z,a.melee?3.6:13) || a.target;
+    const dx=a.target.x-hero.x,dz=a.target.z-hero.z;
+    if(!a.hit) a.yaw=Math.atan2(dx,dz);
+    hero.mesh.rotation.y=a.yaw;
+    if(a.melee){
+      const chop=Math.sin(Math.PI*clamp((t-.23)/.65,0,1));
+      sword.rotation.x=1.18+1.9*chop;
+      sword.rotation.z=.35-.64*chop;
+      slash.visible=t>.4 && t<.78;
+      slash.position.set(hero.x,.95,hero.z);
+      slash.rotation.set(Math.PI/2,a.yaw,0,"YXZ");
+      slash.material.opacity=clamp((.78-t)*3,0,1);
+    }
+    if(!a.hit && t>=(a.melee ? .53:.57)){
+      a.hit=true;
+      const power=(1+.09*(G.level-1)) * S.kingPower * S.auraDmg * (G.rallyT>0?1.15:1);
+      if(a.melee){
+        noiseBurst(.12,.065,1900);
+        for(const e of enemies){
+          const x=e.x-hero.x,z=e.z-hero.z,d=Math.hypot(x,z);
+          if(e.dying || d>3.6 || (d>1 && x*Math.sin(a.yaw)+z*Math.cos(a.yaw)<d*.35)) continue;
+          damageEnemy(e,28*power,{royal:true,knock:e.def.boss?null:{x:x*1.2,z:z*1.2}});
+        }
+      }else if(!a.target.dying && a.target.hp>0 && Math.hypot(dx,dz)<15){
+        bow.getWorldPosition(muzzle);
+        shootArrow(muzzle.x,muzzle.y,muzzle.z,a.target,18*power,{speed:32,noMulti:true,royal:true});
+      }
+    }
+    if(t>=1){hero.swing=null;sword.rotation.set(1.18,0,.35);}
+  }else{
+    hero.mesh.rotation.y=hero.angle;
+    if(!hero.attackCd){sword.visible=true;bow.visible=false;}
+  }
+  animatePerson(hero.mesh,dt,speed,G.time,!u.mixer && a?a.elapsed/a.duration:-1);
+}
 function createHero() {
   if (hero.mesh) scene.remove(hero.mesh);
   hero.mesh = makeCharacter("king", 2.3) || makePerson({ tunic: 0x2e6fd8, king: true, beard: 0x4a3220, scale: 1.12 });
   hero.mesh.position.set(hero.x, 0, hero.z);
   scene.add(hero.mesh);
+  equipKing();
   // coin stack on the back (instanced tower, plan §5.2)
   const coinSub = submeshList("coin", "Coin")[0];
   hero.stack = new T.InstancedMesh(coinSub ? coinSub.geometry : GEO.coin, new T.MeshStandardMaterial({ color: C.gold, roughness: 0.32, metalness: 0.55, emissive: 0x6b4a00 }), 64);
@@ -1749,6 +1864,7 @@ function killEnemy(e, opts = {}) {
   e.dying = e.mesh.userData.mixer ? 1.05 : 0.55; e.hp = 0;
   if (e.mesh.userData.mixer) playClip(e.mesh, "Death", false);
   G.kills++; G.waveKills++;
+  if(opts.royal) G.kingKills++;
   bumpDaily("kills", 1);
   const now = G.time;
   G.combo = (now - G.comboT < 3.2) ? G.combo + 1 : 1;
@@ -1807,7 +1923,7 @@ function shootArrow(fromX, fromY, fromZ, target, dmg, opts = {}) {
     x: fromX, y: fromY, z: fromZ, target, tx: target.x + spread(), tz: target.z + spread(),
     ty: 1.15 * target.def.scale, dmg, kind: opts.kind || "arrow",
     splash: opts.splash || 0, pierce: opts.pierce ?? S.pierce, fromTower: opts.fromTower,
-    speed: opts.speed || 27, arc: opts.arc || 0, crit: opts.crit,
+    royal: opts.royal, speed: opts.speed || 27, arc: opts.arc || 0, crit: opts.crit,
   });
   shootSfx();
   const extra = Math.floor(S.multishot) + (Math.random() < (S.multishot % 1) ? 1 : 0);
@@ -1844,16 +1960,16 @@ function updateProjectiles(dt) {
         // ring decal flash
         for (const e of [...enemies]) {
           if (!e.dying && dist2(p.tx, p.tz, e.x, e.z) < p.splash * p.splash)
-            damageEnemy(e, p.dmg, { fromTower: p.fromTower, crit: p.crit, knock: { x: (e.x - p.tx) * 0.55, z: (e.z - p.tz) * 0.55 } });
+            damageEnemy(e, p.dmg, { royal: p.royal, fromTower: p.fromTower, crit: p.crit, knock: { x: (e.x - p.tx) * 0.55, z: (e.z - p.tz) * 0.55 } });
         }
       } else {
         const t = p.target && !p.target.dying ? p.target : nearestEnemy(p.tx, p.tz, 1.6);
         if (t) {
-          damageEnemy(t, p.dmg, { fromTower: p.fromTower, crit: p.crit });
+          damageEnemy(t, p.dmg, { royal: p.royal, fromTower: p.fromTower, crit: p.crit });
           let left = p.pierce;
           for (const e of enemies) {
             if (left <= 0) break;
-            if (e !== t && !e.dying && dist2(t.x, t.z, e.x, e.z) < 13) { damageEnemy(e, p.dmg * 0.8, { fromTower: p.fromTower }); left--; }
+            if (e !== t && !e.dying && dist2(t.x, t.z, e.x, e.z) < 13) { damageEnemy(e, p.dmg * 0.8, { royal: p.royal, fromTower: p.fromTower }); left--; }
           }
         } else {
           burst(p.tx, 0.25, p.tz, 0xd9c9a8, 3, 1.2, 1.4, 0.7);
@@ -1901,6 +2017,7 @@ function damageHero(dmg) {
   burst(hero.x, 1.6, hero.z, 0xff4438, 8, 3, 3.4, 1);
   sfx.hurt(); addShake(0.18); buzz(30);
   if (hero.hp <= 0) {
+    resetKingAttack();
     if (S.revive > 0 && !G.reviveUsed) {
       G.reviveUsed = true; restoreKing();
       banner("PHOENIX CROWN!");
@@ -2756,6 +2873,8 @@ function showChoice() {
 
 // ---------------- run flow ----------------
 function clearEntities() {
+  resetKingAttack();
+  hero.mesh.userData.oneShotUntil=0;
   for (const e of enemies) scene.remove(e.mesh);
   for (const a of squad) scene.remove(a.mesh);
   for (const c of chests) scene.remove(c.mesh);
@@ -2770,7 +2889,7 @@ const lessons = [
   null,
   ["Move your king", "Drag on the ground or use WASD. Follow the gold arrow to the archer pad."],
   ["Recruit an archer", "Stand on +1 Archer under the bouncing arrow until you spend 25 coins."],
-  ["Defend the Keep", "Archers fire automatically. Collect dropped coins and use Walls +Repair to rebuild gates."]
+  ["Defend the Keep", "Your king shoots at range and swings up close. Tap the compass to pause and see the map."]
 ];
 function showLesson(step) {
   guideStep = step;
@@ -2802,7 +2921,7 @@ function startRun(tutorial = false) {
   for (const k of Object.keys(blessingCounts)) delete blessingCounts[k];
   Object.assign(G, {
     mode: "playing", wave: 0, phase: "prep", phaseT: 14, spawnQueue: [],
-    coins: 30 + metaLv("purse") * 25, coinsShown: 0, gems: 0, kills: 0,
+    coins: 30 + metaLv("purse") * 25, coinsShown: 0, gems: 0, kills: 0, kingKills: 0,
     chestsOpened: 0, combo: 0, bestCombo: 0, xp: 0, level: 1, xpNext: 30,
     rainCd: 0, rallyCd: 0, rallyT: 0, speedMult: 1, questIdx: 0, giantSlain: false,
     comebackUsed: false, lastStandUsed: false, reviveUsed: false,
@@ -2843,6 +2962,7 @@ function startRun(tutorial = false) {
 function endRun(won) {
   if (G.mode === "over") return;
   G.mode = "over";
+  resetKingAttack();
   G.slowMo = 0.9; addShake(0.8); buzz(200);
   burst(KEEP.x, 5, KEEP.z, 0xff8a3a, 90, 8, 8, 1.7);
   noiseBurst(0.9, 0.3, 240);
@@ -2858,6 +2978,7 @@ function endRun(won) {
       : G.wave >= meta.bestWave ? "New best wave! One more run?" : `Best wave: ${meta.bestWave}. One more run?`;
     $("endStats").innerHTML = [
       [G.wave, "Waves held"], [fmt(G.kills), "Reds defeated"],
+      [fmt(G.kingKills), "King’s final blows"], [G.level, "King level"],
       [`x${G.bestCombo}`, "Best combo"], [G.chestsOpened, "Chests opened"],
       [fmt(G.totalEarned), "Coins earned"], [`👑 +${crownsEarned}`, "Crowns earned"],
     ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
@@ -2942,8 +3063,7 @@ function updateHeroSquad(dt) {
       hero.stackLean = lerp(hero.stackLean, Math.sin(G.time * 3.2) * 0.07, dt * 5);
     }
     hero.mesh.position.set(hero.x, 0, hero.z);
-    hero.mesh.rotation.y = hero.angle;
-    animatePerson(hero.mesh, dt, sp, G.time);
+    updateKingAttack(dt,sp);
     hero.hp = Math.min(S.heroHp, hero.hp + S.heroRegen * dt);
   }
   hero.hurtT = Math.max(0, hero.hurtT - dt);
@@ -3368,55 +3488,79 @@ function updateCamera(dt) {
   sun.target.position.set(camTarget.x, 0, camTarget.z);
 }
 let minimapT = 0;
-function drawMinimap(dt) {
-  minimapT -= dt;
-  if (minimapT > 0) return;
-  minimapT = 0.14;
-  const cv = $("minimap"), ctx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  const mx = (x) => ((x - WORLD.x0) / (WORLD.x1 - WORLD.x0)) * W;
-  const mz = (z) => ((z - WORLD.z0) / (WORLD.z1 - WORLD.z0)) * H;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "#50934b"; ctx.fillRect(0,0,W,H);
-  for (const [x,z,w,d,c] of [[-55,-46,42,22,"#2c7348"],[41,-35,22,18,"#948c80"],[-6,24,26,20,"#b89c68"],[-34,-20,32,40,"#bc935a"]]) {
-    ctx.fillStyle=c;ctx.fillRect(mx(x),mz(z),mx(x+w)-mx(x),mz(z+d)-mz(z));
-  }
-  ctx.fillStyle="#fff4cd";ctx.font="bold 10px Nunito,sans-serif";
-  ctx.fillText("Mine",mx(-49),mz(-36));ctx.fillText("Ruins",mx(40),mz(-38));
-  ctx.fillText("Quarry",mx(13),mz(42));
-  ctx.strokeStyle = "#d9a86c"; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.moveTo(mx(68), mz(0)); ctx.lineTo(mx(-2), mz(0)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(mx(-18), mz(-44)); ctx.lineTo(mx(-18), mz(-20)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(mx(12), mz(44)); ctx.lineTo(mx(-18), mz(20)); ctx.stroke();
-  ctx.strokeStyle = "#8a5a33"; ctx.lineWidth = 3;
-  ctx.strokeRect(mx(BASE.x0), mz(BASE.z0), mx(BASE.x1) - mx(BASE.x0), mz(BASE.z1) - mz(BASE.z0));
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(mx(KEEP.x) - 3, mz(KEEP.z) - 3, 6, 6);
-  for (const g of GATES) {
-    ctx.fillStyle = g.alive ? "#58e02e" : "#ff4438";
-    ctx.beginPath(); ctx.arc(mx(g.x), mz(g.z), 3.4, 0, 7); ctx.fill();
-  }
-  for (const pad of pads) {
-    if (pad.level >= pad.def.max) continue;
-    const locked = G.wave < (pad.def.unlockWave || 0);
-    ctx.fillStyle = locked ? "#777" : G.coins >= padCost(pad) - pad.paid ? "#ffd83d" : "#3f9e2e";
-    ctx.beginPath(); ctx.arc(mx(pad.x), mz(pad.z), 2.6, 0, 7); ctx.fill();
-  }
-  for (const e of enemies) {
-    if (e.dying) continue;
-    ctx.fillStyle = e.type === "golden" ? "#ffd83d" : e.def.boss ? "#ff5ca8" : "#ff4438";
-    ctx.beginPath(); ctx.arc(mx(e.x), mz(e.z), e.def.boss ? 5 : 2.2, 0, 7); ctx.fill();
-  }
-  for (const c of chests) {
-    ctx.fillStyle = "#fff27a";
-    ctx.fillRect(mx(c.x) - 3, mz(c.z) - 3, 6, 6);
-  }
-  const goal=questGoal();
-  if(goal){ctx.strokeStyle="#fff79c";ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(mx(goal.x),mz(goal.z),5.5+Math.sin(G.time*4),0,7);ctx.stroke()}
-  ctx.fillStyle = "#2e6fd8"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(mx(hero.x), mz(hero.z), 4.2, 0, 7); ctx.fill(); ctx.stroke();
+// Match the SE camera: screen right is +X,-Z and screen down is +X,+Z.
+function mapPoint(x,z){
+  return [240+(x-8-z)*1.93,162+(x-8+z)*1.28];
 }
-
+function paintRealm(cv,large){
+  const ctx=cv.getContext("2d");
+  ctx.save();
+  ctx.scale(cv.width/480,cv.height/324);
+  ctx.fillStyle="#12353a";ctx.fillRect(0,0,480,324);
+  function path(points,fill,line,width=1){
+    ctx.beginPath();
+    points.forEach(([x,z],i)=>ctx[i?"lineTo":"moveTo"](...mapPoint(x,z)));
+    if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill();}
+    if(line){ctx.lineWidth=width;ctx.strokeStyle=line;ctx.stroke();}
+  }
+  const zone=(x,z,w,h,color,edge)=>path([[x,z],[x+w,z],[x+w,z+h],[x,z+h]],color,edge,large?3:6);
+  const dot=(p,r,color,edge)=>{
+    ctx.beginPath();ctx.arc(...mapPoint(p.x,p.z),r,0,Math.PI*2);
+    if(color){ctx.fillStyle=color;ctx.fill();}
+    if(edge){ctx.strokeStyle=edge;ctx.lineWidth=large?2.4:5;ctx.stroke();}
+  };
+  ctx.lineJoin=ctx.lineCap="round";
+  zone(-58,-47,132,94,"#508453","#dbbc74");
+  zone(-56,-45,46,23,"#215840");
+  zone(39,-36,26,20,"#787e8f");
+  zone(-8,23,29,20,"#b28360");
+  zone(-34,-20,32,40,"#c58b52","#63351e");
+  for(const route of [[[-28,0],[69,0]],[[-18,-45],[-18,20],[12,44]]])
+    path(route,null,"#f6d395",large?7:10);
+  for(const g of GATES)dot(g,large?5:8,g.alive?"#8dff86":"#ff4738","#452a24");
+  if(large)for(const p of pads)if(p.level<p.def.max && G.wave>=(p.def.unlockWave||0))
+    dot(p,3.5,G.coins>=padCost(p)-p.paid?"#ffda58":"#fff7de","#654023");
+  dot(KEEP,large?7:11,"#fff5cd","#774321");
+  for(const e of enemies)if(!e.dying)dot(e,e.def.boss?10:large?4:7,e.def.boss?"#ff52c7":"#ff5140");
+  for(const c of chests)dot(c,large?5:8,"#ffe24c","#753716");
+  const goal=questGoal();
+  if(goal){
+    ctx.setLineDash([4,7]);path([[hero.x,hero.z],[goal.x,goal.z]],null,"#ffe06b",large?2:5);
+    ctx.setLineDash([]);
+    dot(goal,large?13:21,null,"#ffdf50");
+  }
+  dot(hero,large?8:14,"#1e9cff","#fff");
+  if(large){
+    ctx.font="900 17px Nunito, sans-serif";ctx.textAlign="center";ctx.lineWidth=5;
+    for(const [name,x,y] of [["Gold Mine",235,36],["Keep",93,118],["Ruins",408,159],["Quarry",157,261],
+      ["W",49,36],["N",431,36],["S",49,301],["E",431,301]]){
+      ctx.strokeStyle="#122f32";ctx.strokeText(name,x,y);
+      ctx.fillStyle=name==="N"?"#ff9b77":"#fff5d7";ctx.fillText(name,x,y);
+    }
+  }
+  ctx.restore();
+}
+function drawMinimap(dt) {
+  minimapT-=dt;
+  if(minimapT>0)return;
+  minimapT=.14;
+  paintRealm($("minimap"),false);
+}
+function toggleMap(){
+  if(G.mode==="map"){
+    $("realmScreen").hidden=true;
+    G.mode="playing";
+    return;
+  }
+  if(G.mode!=="playing")return;
+  G.mode="map";
+  input.joyId=null;input.x=input.z=0;stickEl.hidden=true;
+  $("realmScreen").hidden=false;
+  paintRealm($("realm"),true);
+  $("kingScore").textContent=G.kingKills;
+  $("realmQuest").textContent=guideStep ? lessons[guideStep][1] : QUESTS[G.questIdx]?.text || "Hold the Keep";
+  $("gateStatus").textContent=GATES.map(g=>g.id+" "+(g.alive?Math.ceil(100*g.hp/g.maxHp)+"%":"Down")).join("   ·   ");
+}
 const PROJ_GEO = {};
 function applyModelGeometries() {
   const coinSubs = submeshList("coin", "Coin");
@@ -3468,7 +3612,7 @@ function loop(now) {
   let scale = G.speedMult * (G.slowMo > 0 ? 0.35 : 1);
   if (G.hitStop > 0) { G.hitStop -= dt; scale = 0.06; }
   const gdt = dt * scale;
-  G.time += (G.mode === "playing" ? gdt : dt);
+  if (G.mode!=="map" && G.mode!=="paused") G.time += (G.mode === "playing" ? gdt : dt);
   if (G.mode === "playing") {
     updateWaveFlow(gdt);
     updateHeroSquad(gdt);
@@ -3534,7 +3678,9 @@ addEventListener("keydown", (ev) => {
   if (ev.key === "1") castRain();
   if (ev.key === "2") castRally();
   if (ev.key.toLowerCase() === "u" && G.mode === "playing") openUpgrades();
+  if (ev.key.toLowerCase()==="m" && !ev.repeat) toggleMap();
   if (ev.key === "Escape") {
+    if(G.mode==="map"){toggleMap();return;}
     if (G.mode === "upgrades") closeUpgrades();
     else if (G.mode === "playing") pauseGame();
     else if (G.mode === "paused") resumeGame();
@@ -3563,6 +3709,7 @@ function resumeGame() {
 }
 $("playBtn").onclick = () => { tone(784, 0.16, "triangle", 0.15); startRun(!meta.guideSeen); };
 $("tutorialBtn").onclick = () => startRun(true);
+$("mapOpen").onclick=$("mapClose").onclick=$("rose").onclick=toggleMap;
 $("againBtn").onclick = () => startRun();
 $("menuBtn").onclick = () => toMenu();
 $("pauseBtn").onclick = () => pauseGame();

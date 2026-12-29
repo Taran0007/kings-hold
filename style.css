@@ -152,3 +152,38 @@ header{position:fixed;inset:0;pointer-events:none;z-index:5}
 #questNeedle{position:absolute;left:-21px;top:-21px;filter:drop-shadow(0 3px 2px #33180580)}
 #questDistance{position:absolute;top:21px;left:0;transform:translateX(-50%);white-space:nowrap;padding:1px 7px;background:#342314ee;border:1px solid #ffce46;color:#fff6cc;border-radius:12px;font-size:12px;font-weight:1000}
 #upgradeBtn.questFocus{outline:3px solid #ffda3d;box-shadow:0 0 12px #ffe973}
+
+#rose,#mapOpen{position:absolute;pointer-events:auto;cursor:pointer;padding:0;border:0;background:none;filter:drop-shadow(0 3px 2px #211a1177)}
+#rose{width:78px;left:12px;top:calc(7px + env(safe-area-inset-top))}
+#rose svg{display:block;width:100%}
+#baseBar,#heroBar{left:98px}
+#mapOpen{left:10px;bottom:calc(12px + env(safe-area-inset-bottom));width:156px}
+#mapOpen #minimap{display:block;position:static;width:100%;height:auto;border:2px solid #edc477;border-radius:14px}
+#mapOpen span{position:absolute;right:4px;bottom:3px;color:#ffeaad;font:900 11px Nunito,sans-serif}
+.atlas{max-width:590px;padding:14px;color:#5e3815}
+.atlasTitle,.mapKey{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.atlasTitle{font-size:21px;font-weight:1000}
+#mapClose{border:2px solid #ac651c;border-radius:25px;background:#ffd056;color:#593210;padding:10px 15px;font:900 15px Nunito,sans-serif;cursor:pointer}
+#realm{display:block;width:100%;border-radius:16px;border:2px solid #b88336}
+#realmQuest,.mapKey{font-weight:900;font-size:14px;margin:10px 0}
+.mapKey{justify-content:space-evenly;font-size:13px}
+#gateStatus{font-weight:900;font-size:14px}
+@media(max-width:1000px){
+  #rose{left:6px;width:68px;top:calc(4px + env(safe-area-inset-top))}
+  #topbar{display:grid;grid-template-columns:repeat(4,auto);max-width:calc(100vw - 84px);top:calc(5px + env(safe-area-inset-top));right:6px;gap:4px}
+  #topbar .pill{padding:4px 6px;font-size:12px;gap:3px;justify-content:center;min-height:29px}
+  #topbar .pill b{font-size:13px}
+  #topbar .pill i{width:14px;height:14px}
+  #baseBar,#heroBar{left:8px}
+  #baseBar{top:calc(76px + env(safe-area-inset-top))}
+  #heroBar{top:calc(108px + env(safe-area-inset-top))}
+  #objective{top:calc(142px + env(safe-area-inset-top));padding:5px 9px}
+  #mapOpen{width:clamp(105px,31vw,138px)}
+}
+@media(max-width:370px){
+  #topbar .pill,#topbar .pill b{font-size:10px;padding:2px 3px}
+  #topbar .pill b{padding:0}
+}
+.mapScore{font-weight:900;margin:7px 0}
+.mapScore strong{background:#593315;color:#ffe196;border-radius:12px;padding:1px 9px}
+@media(max-width:415px){#topbar .pill{padding-inline:4px;gap:2px}#topbar .pill b{font-size:12px}}

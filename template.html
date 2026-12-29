@@ -14,7 +14,25 @@
 <canvas id="game" aria-label="King's Hold game"></canvas>
 
 <header id="hud" hidden>
-  <div id="logo">King's <span>Hold</span></div>
+  <button id="rose" aria-label="Open map. North is upper right, west upper left.">
+    <svg viewBox="0 0 90 90" aria-hidden="true">
+      <circle cx="45" cy="45" r="43" fill="#123038" stroke="#d58b2b" stroke-width="3"/>
+      <circle cx="45" cy="45" r="40" stroke="#ffda81" fill="none"/>
+      <g transform="rotate(45 45 45)">
+        <circle cx="45" cy="45" r="22" stroke="#b78a47" stroke-dasharray="1.5 4.26" stroke-width="4" fill="none"/>
+        <path fill="#fff4cc" d="M45 69L39 51 21 45 39 39 45 21 51 39 69 45 51 51Z"/>
+        <path fill="#d99535" d="M45 45L45 69 51 51 69 45 45 45 39 39 21 45Z"/>
+        <path fill="#ff5341" d="M45 18L53 44 45 48 37 44Z"/>
+        <path fill="#ff9783" d="M45 18V45L37 44Z"/>
+        <circle cx="45" cy="45" r="5" fill="#ffd463" stroke="#684416" stroke-width="2"/>
+      </g>
+      <g fill="#fff6d9" font-family="Nunito, sans-serif" font-size="16" font-weight="1000" text-anchor="middle">
+        <text x="22" y="28">W</text><text x="68" y="28" fill="#ff9280">N</text>
+        <text x="22" y="74">S</text><text x="68" y="74">E</text>
+      </g>
+    </svg>
+  </button>
+
   <div id="topbar">
     <div class="pill" id="coinPill"><i class="coinIcon"></i><b id="coins">0</b></div>
     <div class="pill" id="gemPill"><i class="gemIcon"></i><b id="gems">0</b></div>
@@ -46,7 +64,7 @@
   <div id="bossBar" hidden><span id="bossName">GIANT</span><i><em id="bossFill"></em></i></div>
   <div id="toast" hidden></div>
   <div id="banner" hidden></div>
-  <canvas id="minimap" width="150" height="110"></canvas>
+  <button id="mapOpen" aria-label="Expand kingdom map"><canvas id="minimap" width="480" height="324"></canvas><span>Map ↗</span></button>
 </header>
 
 <div id="abilities" hidden>
@@ -57,14 +75,24 @@
 <div id="dmgLayer"></div>
 <div id="vignette"></div>
 
+<section id="realmScreen" class="screen" hidden>
+  <div class="panel atlas">
+    <div class="atlasTitle"><strong>Kingdom map</strong><button id="mapClose">Resume</button></div>
+    <p id="realmQuest"></p>
+    <canvas id="realm" width="960" height="648" aria-label="Kingdom map oriented like the game camera"></canvas>
+    <div class="mapKey"><span>🔵 You</span><span>🔴 Enemy</span><span>🟡 Quest ring</span></div>
+    <div class="mapScore">King’s final blows <strong id="kingScore">0</strong></div>
+    <b>Gate health</b> <span id="gateStatus"></span>
+  </div>
+</section>
 <section id="startScreen" class="screen">
   <div class="panel startPanel">
     <div class="crownBadge"></div>
     <h1>King's <span>Hold</span></h1>
     <p class="creator">Made by <strong>TJ SINGH</strong></p>
     <div class="how">
-      <div><b>Run</b><span>Joystick / WASD. Your archers follow and auto-fire.</span></div>
-      <div><b>Stack</b><span>Kills drop coins. They pile into a tower on your back.</span></div>
+      <div><b>Run</b><span>Drag or use WASD. Tap the compass for a map.</span></div>
+      <div><b>Fight</b><span>The king fires his bow at range and swings his sword up close.</span></div>
       <div><b>Spend</b><span>Stand on a green pad and watch coins pour in to build.</span></div>
       <div><b>Hold</b><span>Red waves and giants smash your gates. Don't lose the Keep.</span></div>
     </div>
